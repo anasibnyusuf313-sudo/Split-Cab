@@ -1,0 +1,155 @@
+const r = require('express').Router();
+const jwt = require('jsonwebtoken'), bcrypt = require('bcryptjs');
+const { User, Ride } = require('./models');
+const { km, recalc } = require('./utils');
+
+const SECRET = process.env.JWT_SECRET || 'dev-secret';
+const DEFAULT_SEATS = 4;
+const seatsOf = ride => ride.driver?.vehicle?.seats || DEFAULT_SEATS;
+const same = (a, b) => String(a?._id || a) === String(b?._id || b);
+
+const h = f => (q, s) => f(q, s).catch(e => s.status(400).json({ error: e.message }));
+const auth = (...roles) => async (q, s, next) => {
+  try {
+    const { id } = jwt.verify((q.headers.authorization || '').replace('Bearer ', ''), SECRET);
+    q.user = await User.findById(id);
+    if (!q.user || (roles.length && !roles.includes(q.user.role))) return s.status(403).json({ error: 'Not allowed' });
+    next();
+  } catch { s.status(401).json({ error: 'Please log in' }); }
+};
+const pub = u => ({ id: u._id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, vehicle: u.vehicle, rating: u.rating });
+const sign = u => ({ token: jwt.sign({ id: u._id }, SECRET, { expiresIn: '7d' }), user: pub(u) });
+const pop = q => q.populate('driver', 'name phone vehicle rating').populate('passengers.user', 'name phone rating');
+const ACTIVE = ['requested', 'accepted', 'started'];
+
+// ---------- Auth ----------
+r.post('/auth/register', h(async (q, s) => {
+  const { name, phone, password, role, vehicle } = q.body;
+  if (!name || !phone || !password) throw new Error('Name, phone and password are required');
+  if (!['passenger', 'driver'].includes(role)) throw new Error('Invalid role');
+  if (await User.findOne({ phone })) throw new Error('This phone number is already registered');
+  const u = await User.create({ name, phone, password: await bcrypt.hash(password, 8), role, approved: role !== 'driver', vehicle });
+  s.json(sign(u));
+}));
+r.post('/auth/login', h(async (q, s) => {
+  const u = await User.findOne({ phone: q.body.phone });
+  if (!u || !(await bcrypt.compare(q.body.password || '', u.password))) throw new Error('Wrong phone or password');
+  s.json(sign(u));
+}));
+r.get('/me', auth(), (q, s) => s.json(pub(q.user)));
+
+// ---------- Passenger ----------
+r.post('/rides', auth('passenger'), h(async (q, s) => {
+  const { type, pickup, drop, time } = q.body;
+  if (!pickup || !drop) throw new Error('Choose a pickup and a drop point');
+  if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
+  const ride = new Ride({ type, pickup, drop, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop }] });
+  recalc(ride);
+  await ride.save();
+  s.json(ride);
+}));
+
+// Shared-ride matching: pickups close, drops close, times within 15 min, seat free.
+r.get('/rides/matches', auth('passenger'), h(async (q, s) => {
+  const p = { lat: +q.query.pLat, lng: +q.query.pLng }, d = { lat: +q.query.dLat, lng: +q.query.dLng };
+  const t = new Date(q.query.time || Date.now());
+  const rides = await pop(Ride.find({ type: 'shared', status: { $in: ['requested', 'accepted'] } }));
+  s.json(rides.filter(x =>
+    x.passengers.length < seatsOf(x) &&
+    !x.passengers.some(y => same(y.user, q.user)) &&
+    km(x.pickup, p) <= 3 && km(x.drop, d) <= 3 &&
+    Math.abs(x.time - t) <= 15 * 60000));
+}));
+
+r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findById(q.params.id).populate('driver');
+  if (!ride || ride.type !== 'shared' || !['requested', 'accepted'].includes(ride.status)) throw new Error('This ride is no longer available');
+  if (ride.passengers.length >= seatsOf(ride)) throw new Error('No seats left');
+  if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
+  ride.passengers.push({ user: q.user._id, pickup: q.body.pickup, drop: q.body.drop });
+  recalc(ride);
+  await ride.save();
+  s.json({ ok: true });
+}));
+
+r.get('/rides/mine', auth('passenger'), h(async (q, s) =>
+  s.json(await pop(Ride.find({ 'passengers.user': q.user._id }).sort('-createdAt')))));
+
+r.post('/rides/:id/cancel', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findById(q.params.id);
+  if (!ride || ['started', 'completed', 'cancelled'].includes(ride.status)) throw new Error('This ride can no longer be cancelled');
+  ride.passengers = ride.passengers.filter(x => !same(x.user, q.user));
+  if (!ride.passengers.length) ride.status = 'cancelled'; else recalc(ride);
+  await ride.save();
+  s.json({ ok: true });
+}));
+
+// Mock payment (Razorpay test mode can replace this later).
+r.post('/rides/:id/pay', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findById(q.params.id);
+  const p = ride?.passengers.find(x => same(x.user, q.user));
+  if (!p || ride.status !== 'completed') throw new Error('Ride is not completed yet');
+  p.paid = true;
+  await ride.save();
+  s.json({ ok: true, paymentId: 'test_pay_' + Date.now() });
+}));
+
+// ---------- Driver ----------
+r.patch('/driver/online', auth('driver'), h(async (q, s) => {
+  if (!q.user.approved) throw new Error('Your account is waiting for admin approval');
+  q.user.online = !!q.body.online;
+  await q.user.save();
+  s.json(pub(q.user));
+}));
+r.get('/driver/requests', auth('driver'), h(async (q, s) => {
+  if (!q.user.approved || !q.user.online) return s.json([]);
+  const seats = q.user.vehicle?.seats || DEFAULT_SEATS;
+  const rides = await pop(Ride.find({ status: 'requested', driver: null }).sort('time'));
+  s.json(rides.filter(x => x.passengers.length <= seats));
+}));
+r.get('/driver/rides', auth('driver'), h(async (q, s) =>
+  s.json(await pop(Ride.find({ driver: q.user._id }).sort('-createdAt')))));
+
+r.post('/rides/:id/accept', auth('driver'), h(async (q, s) => {
+  if (!q.user.approved) throw new Error('Your account is waiting for admin approval');
+  if (await Ride.findOne({ driver: q.user._id, status: { $in: ['accepted', 'started'] } }))
+    throw new Error('Finish your current ride first (no overlapping bookings)');
+  const ride = await Ride.findOne({ _id: q.params.id, status: 'requested', driver: null });
+  if (!ride) throw new Error('Another driver already took this ride');
+  if (ride.passengers.length > (q.user.vehicle?.seats || DEFAULT_SEATS)) throw new Error('Not enough seats in your vehicle');
+  ride.driver = q.user._id;
+  ride.status = 'accepted';
+  await ride.save();
+  s.json({ ok: true });
+}));
+for (const [path, from, to] of [['start', 'accepted', 'started'], ['complete', 'started', 'completed']]) {
+  r.post(`/rides/:id/${path}`, auth('driver'), h(async (q, s) => {
+    const ride = await Ride.findOne({ _id: q.params.id, driver: q.user._id });
+    if (!ride || ride.status !== from) throw new Error(`Ride must be ${from} to ${path}`);
+    ride.status = to;
+    await ride.save();
+    s.json({ ok: true });
+  }));
+}
+
+// ---------- Admin ----------
+r.get('/admin/stats', auth('admin'), h(async (q, s) => {
+  const done = await Ride.find({ status: 'completed' });
+  s.json({
+    passengers: await User.countDocuments({ role: 'passenger' }),
+    drivers: await User.countDocuments({ role: 'driver' }),
+    pendingDrivers: await User.countDocuments({ role: 'driver', approved: false }),
+    rides: await Ride.countDocuments(),
+    sharedRides: await Ride.countDocuments({ type: 'shared' }),
+    revenue: done.reduce((a, x) => a + x.totalFare, 0)
+  });
+}));
+r.get('/admin/drivers', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'driver' }).select('-password').sort('approved'))));
+r.get('/admin/users', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'passenger' }).select('-password'))));
+r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)))));
+r.patch('/admin/drivers/:id/approve', auth('admin'), h(async (q, s) => {
+  const d = await User.findOneAndUpdate({ _id: q.params.id, role: 'driver' }, { approved: !!q.body.approved, ...(q.body.approved ? {} : { online: false }) }, { new: true });
+  s.json(pub(d));
+}));
+
+module.exports = r;

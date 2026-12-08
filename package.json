@@ -1,0 +1,9 @@
+{
+  "name": "split-cab",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm i --prefix backend && npm i --prefix passenger-app && npm i --prefix driver-app && npm i --prefix admin-panel",
+    "dev": "concurrently -n api,passenger,driver,admin -c yellow,cyan,green,magenta \"npm run dev --prefix backend\" \"npm run dev --prefix passenger-app\" \"npm run dev --prefix driver-app\" \"npm run dev --prefix admin-panel\""
+  },
+  "devDependencies": { "concurrently": "^8.2.2" }
+}
