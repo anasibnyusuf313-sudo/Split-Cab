@@ -1,0 +1,5 @@
+{
+  "installCommand": "npm install",
+  "buildCommand": "node build-site.mjs",
+  "outputDirectory": "dist"
+}

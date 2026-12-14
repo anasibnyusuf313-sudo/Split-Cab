@@ -1,8 +1,10 @@
 // Where each app lives. Locally these defaults work; when deployed, set the VITE_*_URL variables.
+// Local: separate ports. Deployed as one site: the apps live under /passenger/, /driver/, /admin/.
+const LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const URLS = {
-  passenger: import.meta.env.VITE_PASSENGER_URL || 'http://localhost:5173',
-  driver: import.meta.env.VITE_DRIVER_URL || 'http://localhost:5174',
-  admin: import.meta.env.VITE_ADMIN_URL || 'http://localhost:5175'
+  passenger: import.meta.env.VITE_PASSENGER_URL || (LOCAL ? 'http://localhost:5173' : '/passenger/'),
+  driver: import.meta.env.VITE_DRIVER_URL || (LOCAL ? 'http://localhost:5174' : '/driver/'),
+  admin: import.meta.env.VITE_ADMIN_URL || (LOCAL ? 'http://localhost:5175' : '/admin/')
 };
 
 const PASSENGER = [

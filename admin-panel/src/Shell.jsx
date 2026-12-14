@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 
 // Where the public home page lives. Locally this default works; when deployed set VITE_HOME_URL.
-const HOME = import.meta.env.VITE_HOME_URL || 'http://localhost:5170';
+const LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const HOME = import.meta.env.VITE_HOME_URL || (LOCAL ? 'http://localhost:5170' : '/');
 
 export default function Shell({ title, user, out, children }) {
   useEffect(() => {
