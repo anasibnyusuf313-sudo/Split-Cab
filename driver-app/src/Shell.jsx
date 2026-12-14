@@ -1,11 +1,36 @@
+import { useEffect } from 'react';
+
+// Where the public home page lives. Locally this default works; when deployed set VITE_HOME_URL.
+const HOME = import.meta.env.VITE_HOME_URL || 'http://localhost:5170';
+
 export default function Shell({ title, user, out, children }) {
+  useEffect(() => {
+    document.documentElement.dataset.role = title.toLowerCase();
+    document.title = 'Split-Cab · ' + title;
+  }, [title]);
+
   return (
     <>
       <header className="top">
-        <strong className="brand">Smart Cab</strong>
-        <span className="sub">{title}</span>
+        <a href={HOME} className="brand" style={{ color: 'inherit', textDecoration: 'none' }} title="Back to home">
+          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+            <circle cx="13" cy="17" r="10" fill="var(--accent, #ffc933)" />
+            <circle cx="21" cy="17" r="10" fill="#fff" fillOpacity=".92" />
+            <path d="M17 8.4a10 10 0 0 1 0 17.2 10 10 0 0 1 0-17.2z" fill="#12161c" />
+          </svg>
+          <span>Split-Cab</span>
+        </a>
+        <span className="role">{title}</span>
         <span className="grow" />
-        {user && <><span>{user.name}</span><button className="btn ghost" onClick={out}>Log out</button></>}
+        {user ? (
+          <div className="who">
+            <span className="avatar">{user.name?.[0]?.toUpperCase()}</span>
+            <span className="name">{user.name}</span>
+            <button className="btn ghost" onClick={out}>Log out</button>
+          </div>
+        ) : (
+          <a href={HOME} style={{ color: '#b8c0cc', fontSize: 14, textDecoration: 'none' }}>← Back to home</a>
+        )}
       </header>
       <main>{children}</main>
     </>
