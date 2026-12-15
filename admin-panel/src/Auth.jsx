@@ -51,7 +51,7 @@ export default function Auth({ role, hint, onDone }) {
       <form className="card auth" onSubmit={submit}>
         <h2>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h2>
         {mode === 'register' && <label>Full name<input value={f.name} onChange={set('name')} required /></label>}
-        <label>Phone number<input value={f.phone} onChange={set('phone')} inputMode="tel" required /></label>
+        <label>Admin ID<input value={f.phone} onChange={set('phone')} autoComplete="username" required /></label>
         <label>Password<input type="password" value={f.password} onChange={set('password')} required /></label>
         {mode === 'register' && role === 'driver' && <>
           <label>Vehicle model<input value={f.model} onChange={set('model')} required /></label>
