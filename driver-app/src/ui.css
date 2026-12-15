@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+﻿@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 :root{
   --ink:#12161c; --ink-2:#232a33; --mute:#667085; --line:#e4e7ec; --paper:#f4f5f7; --card:#fff;
@@ -116,3 +116,97 @@ tbody tr:hover{background:#fafbfc}
 .auth .hint{margin:14px 0 0;padding:10px 12px;background:var(--accent-soft);border-radius:10px;color:var(--ink-2);font-weight:600}
 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== SPLIT-CAB POLISH (v1) ===== */
+:root{--radius:20px;--shadow:0 1px 2px rgba(16,24,40,.04),0 4px 10px rgba(16,24,40,.04),0 18px 40px rgba(16,24,40,.08)}
+body{
+  background:
+    radial-gradient(1000px 460px at 96% -8%,var(--accent-soft),transparent 70%),
+    radial-gradient(#d5dae1 1.1px,transparent 1.1px) 0 0/24px 24px,
+    var(--paper);
+}
+::selection{background:var(--accent);color:var(--on-accent)}
+
+/* header */
+header.top{background:linear-gradient(180deg,#171c24,#0e1217);box-shadow:0 8px 24px rgba(16,24,40,.18)}
+.brand svg{filter:drop-shadow(0 2px 6px color-mix(in srgb,var(--accent) 55%,transparent))}
+
+/* greeting banner above every screen */
+main{padding-top:20px}
+main::before{
+  display:block;margin:0 0 26px;padding:30px 34px;border-radius:24px;color:#fff;font-weight:800;font-size:clamp(22px,3vw,32px);letter-spacing:-.025em;line-height:1.2;
+  background:
+    radial-gradient(420px 200px at 92% 0,color-mix(in srgb,var(--accent) 45%,transparent),transparent 70%),
+    repeating-linear-gradient(90deg,transparent 0 30px,rgba(255,255,255,.05) 30px 31px),
+    linear-gradient(135deg,#1b2129,#0e1217);
+  box-shadow:var(--shadow);animation:rise .4s ease both;
+}
+[data-role=passenger] main::before{content:"Where are you headed today?\A Share a cab and split the fare."}
+[data-role=driver] main::before{content:"Ready to hit the road?\A Go online to see shared ride requests."}
+[data-role=admin] main::before{content:"Platform overview\A Approve drivers and watch every ride."}
+main::before{white-space:pre-line}
+/* the login screen has its own hero, so no banner there */
+main:has(.authwrap)::before{display:none}
+
+/* cards */
+.card{border-radius:var(--radius);transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-2px);box-shadow:0 1px 2px rgba(16,24,40,.05),0 10px 20px rgba(16,24,40,.07),0 26px 50px rgba(16,24,40,.10)}
+.card h2::after,.card h3::after{content:"";display:block;width:34px;height:4px;margin-top:8px;border-radius:4px;background:var(--accent)}
+.auth h2::after,.pax h3::after{display:none}
+.card:nth-child(2){animation-delay:.06s}.card:nth-child(3){animation-delay:.12s}.card:nth-child(4){animation-delay:.18s}
+
+/* stat tiles */
+.stat{border-top:0;position:relative;overflow:hidden;transition:transform .2s}
+.stat:hover{transform:translateY(-2px)}
+.stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--accent)}
+.stat::after{content:"";position:absolute;right:-26px;top:-26px;width:80px;height:80px;border-radius:50%;background:var(--accent-soft)}
+.stat>*{position:relative;z-index:1}
+.stat b{font-size:32px}
+.stat:nth-child(1){animation-delay:.02s}.stat:nth-child(2){animation-delay:.06s}.stat:nth-child(3){animation-delay:.10s}
+.stat:nth-child(4){animation-delay:.14s}.stat:nth-child(5){animation-delay:.18s}.stat:nth-child(6){animation-delay:.22s}
+
+/* map */
+.map{height:clamp(420px,64vh,680px)!important;border:3px solid #fff;border-radius:22px;box-shadow:var(--shadow)}
+.leaflet-bar{border:0!important;border-radius:12px!important;overflow:hidden;box-shadow:var(--shadow)!important}
+.leaflet-bar a{width:36px!important;height:36px!important;line-height:36px!important;color:var(--ink)!important}
+.leaflet-control-attribution{border-radius:10px 0 0 0;font-size:11px}
+
+/* forms */
+input,select{padding:13px 14px;border-radius:12px;background-color:#f7f8fa}
+select{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:40px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 14px center}
+label{font-size:13px;letter-spacing:.01em}
+
+/* buttons */
+.btn{border-radius:12px;padding:12px 20px;background-image:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0))}
+.btn.line,.btn.ghost{background-image:none}
+.card form .btn:not(.line),.card>.btn:not(.line){width:100%;padding:14px 20px;font-size:16px}
+
+/* empty-state text blocks */
+.card>.muted:not(:first-child),.card>p.muted{padding:18px;border:2px dashed var(--line);border-radius:14px;text-align:center;background:#fafbfc;font-size:14px}
+
+/* ride rows */
+.pax{border-radius:14px;transition:background .15s,transform .15s}
+.pax:hover{transform:translateX(3px)}
+.chip{padding:4px 12px;font-size:12px;letter-spacing:.02em}
+.chip::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:currentColor;opacity:.7;vertical-align:1px}
+.fare{background:linear-gradient(135deg,var(--ink),#3a4452);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* tables: scroll sideways on small screens */
+@media(max-width:760px){
+  table{display:block;overflow-x:auto;white-space:nowrap}
+  main::before{padding:22px 22px}
+}
+tbody tr:nth-child(even){background:#fafbfc}
+th{position:sticky;top:0}
+
+/* tabs */
+.tabs{background:#e3e6eb;padding:5px;border-radius:14px}
+.tabs button{padding:9px 20px;border-radius:10px;transition:background .15s,color .15s}
+.tabs button:hover:not(.on){color:var(--ink)}
+
+/* scrollbar */
+*{scrollbar-width:thin;scrollbar-color:#c3c9d2 transparent}
+/* ===== END POLISH ===== */
+
