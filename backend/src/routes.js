@@ -154,6 +154,20 @@ for (const [path, from, to] of [['start', 'accepted', 'started'], ['complete', '
     s.json({ ok: true });
   }));
 }
+r.patch('/driver/location', auth('driver'), h(async (q, s) => {
+  const lat = Number(q.body.lat), lng = Number(q.body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('Invalid location');
+  await User.updateOne({ _id: q.user._id }, { $set: { location: { lat, lng, at: new Date() } } });
+  s.json({ ok: true });
+}));
+
+// A passenger can see only the driver of their own accepted or started ride
+r.get('/rides/:id/driver-location', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findOne({ _id: q.params.id, 'passengers.user': q.user._id, status: { $in: ['accepted', 'started'] } });
+  if (!ride || !ride.driver) return s.json(null);
+  const d = await User.findById(ride.driver).select('name location');
+  s.json(d && d.location && d.location.lat != null ? { name: d.name, lat: d.location.lat, lng: d.location.lng, at: d.location.at } : null);
+}));
 
 // ---------- Admin ----------
 r.get('/admin/stats', auth('admin'), h(async (q, s) => {

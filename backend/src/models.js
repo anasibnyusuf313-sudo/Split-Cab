@@ -10,7 +10,8 @@ const User = m.model('User', new S({
   approved: { type: Boolean, default: true },   // drivers start as false
   online: { type: Boolean, default: false },
   vehicle: { model: String, plate: String, seats: { type: Number, default: 4 } },
-  rating: { type: Number, default: 4.8 }
+  rating: { type: Number, default: 4.8 },
+  location: { lat: Number, lng: Number, at: Date }
 }, { timestamps: true }));
 
 const Ride = m.model('Ride', new S({

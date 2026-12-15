@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Shell from './Shell';
 import Auth from './Auth';
 import RideMap from './RideMap';
@@ -16,11 +16,20 @@ export default function App() {
 
 const time = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+const km = (a, b) => {
+  const r = x => x * Math.PI / 180, R = 6371;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+
 function Dashboard({ first }) {
   const [me, setMe] = useState(first);
   const [reqs, setReqs] = useState([]);
   const [rides, setRides] = useState([]);
   const [sel, setSel] = useState(null);
+  const [pos, setPos] = useState(null);
+  const [fake, setFake] = useState(false);
+  const [geoErr, setGeoErr] = useState('');
   const [err, setErr] = useState('');
 
   const load = async () => {
@@ -39,6 +48,25 @@ function Dashboard({ first }) {
   const sum = l => l.reduce((a, r) => a + r.totalFare, 0);
   const seats = me.vehicle?.seats || 4;
   const shown = active || sel;
+    // live location: only while online or on a ride
+  useEffect(() => {
+    if (fake || !(me.online || active)) return;
+    if (!navigator.geolocation) { setGeoErr('Location is not supported in this browser.'); return; }
+    const id = navigator.geolocation.watchPosition(
+      p => { setPos({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }); setGeoErr(''); },
+      e => setGeoErr(e.code === 1 ? 'Allow location access to see rides near you.' : 'Could not get your location.'),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [fake, me.online, !!active]);
+
+  // share it with the server so the passenger can see the cab coming
+  useEffect(() => {
+    if (pos && (me.online || active)) api('/driver/location', { method: 'PATCH', body: { lat: pos.lat, lng: pos.lng } }).catch(() => {});
+  }, [pos?.lat, pos?.lng]);
+
+  const near = r => (pos && r.pickup ? km(pos, r.pickup) : null);
+  const sortedReqs = [...reqs].sort((a, b) => (near(a) ?? 1e9) - (near(b) ?? 1e9));
 
   return (
     <>
@@ -51,6 +79,8 @@ function Dashboard({ first }) {
         <div className="stat"><button className={'btn ' + (me.online ? 'dark' : 'ok')} onClick={toggle} disabled={!me.approved}>{me.online ? 'Go offline' : 'Go online'}</button></div>
       </div>
       {err && <p className="err">{err}</p>}
+            {geoErr && <p className="err">{geoErr} <button className="link" onClick={() => { setFake(true); setGeoErr(''); setPos({ lat: 22.5726, lng: 88.3639 }); }}>Use test location</button></p>}
+      {fake && <p className="hint">Test location is on. Tap the map to move your car. <button className="link" onClick={() => { setFake(false); setPos(null); }}>Use real location</button></p>}
 
       <div className="grid">
         <div>
@@ -78,6 +108,7 @@ function Dashboard({ first }) {
             {reqs.map(r => (
               <div className={'pax ' + (sel?._id === r._id ? 'sel' : '')} key={r._id} onClick={() => setSel(r)} style={{ cursor: 'pointer' }}>
                 <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span className={'chip ' + r.type}>{r.type}</span></div>
+                                {near(r) != null && <div className="muted"><b>{near(r).toFixed(1)} km from you</b></div>}
                 <div className="muted">{time(r.time)} · {r.distanceKm} km · {r.passengers.length} rider(s) · total {rupee(r.totalFare)}</div>
                 <button className="btn" disabled={!!active} onClick={e => { e.stopPropagation(); post(r._id, 'accept')(); }}>Accept</button>
               </div>
@@ -93,7 +124,7 @@ function Dashboard({ first }) {
             <p><b>Total earned: {rupee(sum(done))}</b></p>
           </div>
         </div>
-        <RideMap pickup={shown?.pickup} drop={shown?.drop} height={460} />
+       <RideMap pickup={shown?.pickup} drop={shown?.drop} car={pos} carLabel="You" onPick={fake ? setPos : undefined} height={460} />
       </div>
     </>
   );
