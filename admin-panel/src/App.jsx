@@ -23,6 +23,15 @@ function Panel() {
     setStats(await api('/admin/stats')); setDrivers(await api('/admin/drivers'));
     setUsers(await api('/admin/users')); setRides(await api('/admin/rides'));
   }, 4000);
+  const reject = id => async () => {
+  if (!window.confirm('Reject this driver application? The account will be deleted.')) return;
+  try {
+    await api(`/admin/drivers/${id}`, { method: 'DELETE' });
+    window.location.reload();
+  } catch (e) {
+    window.alert(e.message || 'Could not reject driver');
+  }
+};
   const approve = (id, approved) => async () => {
     await api(`/admin/drivers/${id}/approve`, { method: 'PATCH', body: { approved } });
     setDrivers(await api('/admin/drivers'));
@@ -42,7 +51,7 @@ function Panel() {
         {drivers.map(d => (
           <tr key={d._id}><td>{d.name}</td><td>{d.phone}</td><td>{d.vehicle?.model} · {d.vehicle?.plate}</td><td>{d.vehicle?.seats}</td>
             <td><span className={'chip ' + (d.approved ? 'ok' : 'requested')}>{d.approved ? 'Approved' : 'Pending'}</span></td>
-            <td>{d.approved ? <button className="btn line" onClick={approve(d._id, false)}>Revoke</button> : <button className="btn ok" onClick={approve(d._id, true)}>Approve</button>}</td></tr>))}
+                        <td>{d.approved ? <button className="btn line" onClick={approve(d._id, false)}>Revoke</button> : <><button className="btn ok" onClick={approve(d._id, true)}>Approve</button> <button className="btn line" style={{ marginLeft: 8, color: '#c0392b', borderColor: '#c0392b' }} onClick={reject(d._id)}>Reject</button></>}</td></tr>))}
       </tbody></table>}
 
       {tab === 'rides' && <table><thead><tr><th>Route</th><th>Type</th><th>Riders</th><th>Driver</th><th>Fare</th><th>Status</th></tr></thead><tbody>

@@ -147,6 +147,11 @@ r.get('/admin/stats', auth('admin'), h(async (q, s) => {
 r.get('/admin/drivers', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'driver' }).select('-password').sort('approved'))));
 r.get('/admin/users', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'passenger' }).select('-password'))));
 r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)))));
+r.delete('/admin/drivers/:id', auth('admin'), h(async (q, s) => {
+  const d = await User.findOneAndDelete({ _id: q.params.id, role: 'driver', approved: false });
+  if (!d) throw new Error('Only drivers awaiting approval can be rejected');
+  s.json({ ok: true });
+}));
 r.patch('/admin/drivers/:id/approve', auth('admin'), h(async (q, s) => {
   const d = await User.findOneAndUpdate({ _id: q.params.id, role: 'driver' }, { approved: !!q.body.approved, ...(q.body.approved ? {} : { online: false }) }, { new: true });
   s.json(pub(d));
