@@ -5,12 +5,16 @@ function Clicks({ onPick }) {
   useMapEvents({ click: e => onPick && onPick({ lat: +e.latlng.lat.toFixed(5), lng: +e.latlng.lng.toFixed(5), label: 'Map point' }) });
   return null;
 }
-function Fit({ a, b }) {
+function Fit({ a, b, c }) {
   const map = useMap();
-  useEffect(() => { if (a && b) map.fitBounds([[a.lat, a.lng], [b.lat, b.lng]], { padding: [40, 40] }); },
-    [a?.lat, a?.lng, b?.lat, b?.lng]);
+  useEffect(() => {
+    if (!(a && b)) return;
+    const pts = [a, b, c].filter(Boolean).map(p => [p.lat, p.lng]);
+    map.fitBounds(pts, { padding: [40, 40] });
+  }, [a?.lat, a?.lng, b?.lat, b?.lng, !!c]);
   return null;
 }
+
 function Follow({ p, enabled }) {
   const map = useMap();
   useEffect(() => { if (p && enabled) map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14)); },
@@ -22,7 +26,7 @@ export default function RideMap({ pickup, drop, onPick, car, carLabel = 'Driver'
     <MapContainer center={[22.5726, 88.3639]} zoom={12} style={{ height }} className="map">
       <TileLayer attribution="© OpenStreetMap contributors" url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
       <Clicks onPick={onPick} />
-      <Fit a={pickup} b={drop} />
+      <Fit a={pickup} b={drop} c={car} />
       <Follow p={car} enabled={!(pickup && drop)} />
       {pickup && <CircleMarker center={[pickup.lat, pickup.lng]} radius={10} pathOptions={{ color: '#1c2128', fillColor: '#ffc933', fillOpacity: 1 }} />}
       {drop && <CircleMarker center={[drop.lat, drop.lng]} radius={10} pathOptions={{ color: '#1c2128', fillColor: '#2563eb', fillOpacity: 1 }} />}
