@@ -117,6 +117,27 @@ function Rides() {
   const me = session.get().user.id;
   const load = async () => setRides(await api('/rides/mine'));
   usePoll(load, 3000);
+  const loadRazorpay = () => new Promise(res => {
+  if (window.Razorpay) return res(true);
+  const el = document.createElement('script');
+  el.src = 'https://checkout.razorpay.com/v1/checkout.js';
+  el.onload = () => res(true); el.onerror = () => res(false);
+  document.body.appendChild(el);
+});
+const payNow = id => async () => {
+  try {
+    if (!(await loadRazorpay())) throw new Error('Could not load Razorpay');
+    const o = await api(`/rides/${id}/pay/order`, { method: 'POST' });
+    new window.Razorpay({
+      key: o.keyId, amount: o.amount, currency: o.currency, order_id: o.orderId,
+      name: 'Split-Cab', description: 'Your share of the ride', theme: { color: '#12161c' },
+      handler: async resp => {
+        try { await api(`/rides/${id}/pay/verify`, { method: 'POST', body: resp }); }
+        catch (e) { window.alert(e.message); }
+      }
+    }).open();
+  } catch (e) { window.alert(e.message); }
+};
   const act = (id, what) => async () => { setErr(''); try { await api(`/rides/${id}/${what}`, { method: 'POST' }); load(); } catch (x) { setErr(x.message); } };
 
   if (!rides.length) return <p className="muted">No rides yet. Book one from the first tab.</p>;

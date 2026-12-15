@@ -3,6 +3,10 @@ const jwt = require('jsonwebtoken'), bcrypt = require('bcryptjs');
 const { User, Ride } = require('./models');
 const { km, recalc } = require('./utils');
 
+const Razorpay = require('razorpay');
+const crypto = require('crypto');
+const rzp = () => new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
+
 const SECRET = process.env.JWT_SECRET || 'dev-secret';
 const DEFAULT_SEATS = 4;
 const seatsOf = ride => ride.driver?.vehicle?.seats || DEFAULT_SEATS;
@@ -84,14 +88,33 @@ r.post('/rides/:id/cancel', auth('passenger'), h(async (q, s) => {
   s.json({ ok: true });
 }));
 
-// Mock payment (Razorpay test mode can replace this later).
-r.post('/rides/:id/pay', auth('passenger'), h(async (q, s) => {
+r.post('/rides/:id/pay/order', auth('passenger'), h(async (q, s) => {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) throw new Error('Payments are not configured');
   const ride = await Ride.findById(q.params.id);
-  const p = ride?.passengers.find(x => same(x.user, q.user));
+  const p = ride && ride.passengers.find(x => String(x.user) === String(q.user._id));
   if (!p || ride.status !== 'completed') throw new Error('Ride is not completed yet');
+  if (p.paid) throw new Error('Already paid');
+  const order = await rzp().orders.create({
+    amount: Math.round(p.share * 100), currency: 'INR',
+    receipt: ('r' + ride._id + '_' + Date.now()).slice(0, 40),
+    notes: { rideId: String(ride._id), userId: String(q.user._id) }
+  });
+  s.json({ orderId: order.id, amount: order.amount, currency: order.currency, keyId: process.env.RAZORPAY_KEY_ID });
+}));
+
+r.post('/rides/:id/pay/verify', auth('passenger'), h(async (q, s) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = q.body;
+  const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+    .update(razorpay_order_id + '|' + razorpay_payment_id).digest('hex');
+  if (expected !== razorpay_signature) throw new Error('Payment verification failed');
+  const order = await rzp().orders.fetch(razorpay_order_id);
+  if (order.notes.rideId !== q.params.id || order.notes.userId !== String(q.user._id)) throw new Error('Order does not match this ride');
+  const ride = await Ride.findById(q.params.id);
+  const p = ride && ride.passengers.find(x => String(x.user) === String(q.user._id));
+  if (!p) throw new Error('Ride not found');
   p.paid = true;
   await ride.save();
-  s.json({ ok: true, paymentId: 'test_pay_' + Date.now() });
+  s.json({ ok: true, paymentId: razorpay_payment_id });
 }));
 
 // ---------- Driver ----------
