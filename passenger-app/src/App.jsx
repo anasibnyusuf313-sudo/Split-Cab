@@ -116,6 +116,7 @@ function Rides() {
   const [dpos, setDpos] = useState(null);
   const [err, setErr] = useState('');
   const me = session.get().user.id;
+  const [busy, setBusy] = useState(false);
   const mineOf = r => r.passengers.find(p => (p.user._id || p.user) === me);
   const isActive = r => ['accepted', 'started'].includes(r.status) && mineOf(r);
 
@@ -136,21 +137,31 @@ function Rides() {
     document.body.appendChild(el);
   });
   const payNow = id => async () => {
+    if (busy) return;
+    setBusy(true);
     try {
       if (!(await loadRazorpay())) throw new Error('Could not load Razorpay');
       const o = await api(`/rides/${id}/pay/order`, { method: 'POST' });
       new window.Razorpay({
         key: o.keyId, amount: o.amount, currency: o.currency, order_id: o.orderId,
         name: 'Split-Cab', description: 'Your share of the ride', theme: { color: '#12161c' },
+        modal: { ondismiss: () => setBusy(false) },
         handler: async resp => {
-          try { await api(`/rides/${id}/pay/verify`, { method: 'POST', body: resp }); load(); }
+          try { await api(`/rides/${id}/pay/verify`, { method: 'POST', body: resp }); await load(); }
           catch (e) { window.alert(e.message); }
+          setBusy(false);
         }
       }).open();
-    } catch (e) { window.alert(e.message); }
+    } catch (e) { setBusy(false); window.alert(e.message); }
   };
 
-  const act = (id, what) => async () => { setErr(''); try { await api(`/rides/${id}/${what}`, { method: 'POST' }); load(); } catch (x) { setErr(x.message); } };
+const act = (id, what) => async () => {
+  if (busy) return;
+  setBusy(true); setErr('');
+  try { await api(`/rides/${id}/${what}`, { method: 'POST' }); await load(); }
+  catch (x) { setErr(x.message); }
+  setBusy(false);
+};
 
   if (!rides.length) return <p className="muted">No rides yet. Book one from the first tab.</p>;
   const active = rides.find(isActive);
@@ -185,8 +196,8 @@ function Rides() {
             <p>Riders: {r.passengers.map(p => p.user.name).join(', ')} ({r.passengers.length} on board)</p>
             <p>Your fare: <b>{rupee(mine.share)}</b> {mine.soloFare > mine.share && <span className="chip ok">You save {rupee(mine.soloFare - mine.share)}</span>} <span className="muted">· cab total {rupee(r.totalFare)}</span></p>
             <div className="row">
-              {r.status === 'completed' && (mine.paid ? <span className="chip ok">Paid</span> : <button className="btn ok" onClick={payNow(r._id)}>Pay {rupee(mine.share)} (test mode)</button>)}
-              {['requested', 'accepted'].includes(r.status) && <button className="btn line" onClick={act(r._id, 'cancel')}>Cancel</button>}
+                            {r.status === 'completed' && (mine.paid ? <span className="chip ok">Paid</span> : <button className="btn ok" disabled={busy} onClick={payNow(r._id)}>{busy ? 'Please wait…' : `Pay ${rupee(mine.share)} (test mode)`}</button>)}
+              {['requested', 'accepted'].includes(r.status) && <button className="btn line" disabled={busy} onClick={act(r._id, 'cancel')}>{busy ? 'Please wait…' : 'Cancel'}</button>}
             </div>
           </div>
         );
