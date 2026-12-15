@@ -8,7 +8,7 @@ export default function App() {
   const out = () => { session.clear(); setUser(null); };
   return (
     <Shell title="Admin" user={user} out={out}>
-     
+     {user ? <Panel /> : <Auth role="admin" hint="" onDone={setUser} />}
     </Shell>
   );
 }
