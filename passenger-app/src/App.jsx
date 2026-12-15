@@ -1,3 +1,116 @@
+﻿import { useState } from 'react';
+import Shell from './Shell';
+import Auth from './Auth';
+import RideMap from './RideMap';
+import { api, session, km, fare, usePoll, PLACES, rupee } from './lib';
+
+const soon = () => { const d = new Date(Date.now() + 10 * 60000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+
+export default function App() {
+  const [user, setUser] = useState(session.get()?.user);
+  const out = () => { session.clear(); setUser(null); };
+  return (
+    <Shell title="Passenger" user={user} out={out}>
+      {user ? <Home /> : <Auth role="passenger" hint="Demo login: 9000000003 / pass123" onDone={setUser} />}
+    </Shell>
+  );
+}
+
+function Home() {
+  const [tab, setTab] = useState('book');
+  return (
+    <>
+      <nav className="tabs">
+        <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Book a ride</button>
+        <button className={tab === 'rides' ? 'on' : ''} onClick={() => setTab('rides')}>My rides</button>
+      </nav>
+      {tab === 'book' ? <Book done={() => setTab('rides')} /> : <Rides />}
+    </>
+  );
+}
+
+function Book({ done }) {
+  const [type, setType] = useState('shared');
+  const [pickup, setPickup] = useState(null);
+  const [drop, setDrop] = useState(null);
+  const [setting, setSetting] = useState('pickup');
+  const [time, setTime] = useState(soon());
+  const [matches, setMatches] = useState(null);
+  const [err, setErr] = useState('');
+
+  const d = pickup && drop ? km(pickup, drop) : 0;
+  const idx = p => PLACES.findIndex(x => x.label === p?.label);
+  const mapPick = p => { if (setting === 'pickup') { setPickup(p); setSetting('drop'); } else setDrop(p); setMatches(null); };
+  const choose = set => e => { const p = PLACES[+e.target.value]; if (p) { set(p); setMatches(null); } };
+  const run = f => async () => { setErr(''); try { await f(); } catch (x) { setErr(x.message); } };
+
+  const create = t => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time } }); done(); });
+  const find = run(async () => setMatches(await api(`/rides/matches?pLat=${pickup.lat}&pLng=${pickup.lng}&dLat=${drop.lat}&dLng=${drop.lng}&time=${new Date(time).toISOString()}`)));
+  const join = id => run(async () => { await api(`/rides/${id}/join`, { method: 'POST', body: { pickup, drop } }); done(); });
+
+  return (
+    <div className="grid">
+      <div>
+        <div className="card">
+          <h3>Where to?</h3>
+          <label>Ride type
+            <select value={type} onChange={e => { setType(e.target.value); setMatches(null); }}>
+              <option value="shared">Shared cab (split the fare)</option>
+              <option value="normal">Normal cab (just me)</option>
+            </select>
+          </label>
+          <label>Pickup
+            <select value={idx(pickup)} onChange={choose(setPickup)}>
+              <option value={-1}>{pickup ? pickup.label : 'Choose a place or tap the map'}</option>
+              {PLACES.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+            </select>
+          </label>
+          <label>Drop
+            <select value={idx(drop)} onChange={choose(setDrop)}>
+              <option value={-1}>{drop ? drop.label : 'Choose a place or tap the map'}</option>
+              {PLACES.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+            </select>
+          </label>
+          <label>Pickup time<input type="datetime-local" value={time} onChange={e => { setTime(e.target.value); setMatches(null); }} /></label>
+          <p className="hint">Map taps set the <b>{setting}</b> point. <button className="link" onClick={() => setSetting(setting === 'pickup' ? 'drop' : 'pickup')}>Switch to {setting === 'pickup' ? 'drop' : 'pickup'}</button></p>
+        </div>
+
+        {d > 0 && (
+          <div className="card">
+            <p className="muted">{d.toFixed(1)} km</p>
+            {type === 'normal'
+              ? <div className="fare">{rupee(fare(d))}</div>
+              : <><div className="fare">{rupee(fare(d))} <span className="muted">riding alone</span></div>
+                  <p>With one more rider: about <b>{rupee(Math.round(fare(d * 1.1) / 2))}</b> each</p></>}
+            {err && <p className="err">{err}</p>}
+            {type === 'normal'
+              ? <button className="btn" onClick={create('normal')}>Book cab</button>
+              : <div className="row">
+                  <button className="btn" onClick={find}>Find matching rides</button>
+                  <button className="btn dark" onClick={create('shared')}>Start a new shared ride</button>
+                </div>}
+          </div>
+        )}
+
+        {matches && (
+          <div className="card">
+            <h3>Matching rides</h3>
+            {!matches.length && <p className="muted">No rides match yet. Start a new shared ride and others can join you.</p>}
+            {matches.map(m => (
+              <div key={m._id} className="pax">
+                <b>{m.pickup.label} to {m.drop.label}</b>
+                <div className="muted">{new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {m.passengers.length} rider(s) · {m.driver ? 'driver assigned' : 'looking for driver'}</div>
+                <button className="btn" onClick={join(m._id)}>Join this ride</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <RideMap pickup={pickup} drop={drop} onPick={mapPick} height={460} />
+    </div>
+  );
+}
+
 function Rides() {
   const [rides, setRides] = useState([]);
   const [dpos, setDpos] = useState(null);
@@ -79,19 +192,5 @@ function Rides() {
         );
       })}
     </>
-  );
-}
-export default function App() {
-  const [user, setUser] = useState(session.get()?.user || null);
-  const [tab, setTab] = useState('book');
-  if (!user) return <Auth role="passenger" hint="" onDone={setUser} />;
-  return (
-    <Shell user={user} onLogout={() => { session.clear(); setUser(null); }}>
-      <div className="tabs">
-        <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Book</button>
-        <button className={tab === 'rides' ? 'on' : ''} onClick={() => setTab('rides')}>My rides</button>
-      </div>
-      {tab === 'book' ? <Book /> : <Rides />}
-    </Shell>
   );
 }
