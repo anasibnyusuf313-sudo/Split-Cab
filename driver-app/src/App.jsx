@@ -15,6 +15,7 @@ export default function App() {
 }
 
 const time = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dateStr = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + time(t);
 
 const km = (a, b) => {
   const r = x => x * Math.PI / 180, R = 6371;
@@ -48,7 +49,8 @@ function Dashboard({ first }) {
   const sum = l => l.reduce((a, r) => a + r.totalFare, 0);
   const seats = me.vehicle?.seats || 4;
   const shown = active || sel;
-    // live location: only while online or on a ride
+
+  // live location: only while online or on a ride
   useEffect(() => {
     if (fake || !(me.online || active)) return;
     if (!navigator.geolocation) { setGeoErr('Location is not supported in this browser.'); return; }
@@ -66,7 +68,6 @@ function Dashboard({ first }) {
   }, [pos?.lat, pos?.lng]);
 
   const near = r => (pos && r.pickup ? km(pos, r.pickup) : null);
-  const sortedReqs = [...reqs].sort((a, b) => (near(a) ?? 1e9) - (near(b) ?? 1e9));
 
   return (
     <>
@@ -75,11 +76,11 @@ function Dashboard({ first }) {
         <div className="stat"><span className="muted">Status</span><b>{me.online ? 'Online' : 'Offline'}</b></div>
         <div className="stat"><span className="muted">Today's earnings</span><b>{rupee(sum(today))}</b></div>
         <div className="stat"><span className="muted">Completed rides</span><b>{done.length}</b></div>
-        <div className="stat"><span className="muted">Rating</span><b>{me.rating}</b></div>
+        <div className="stat"><span className="muted">Rating</span><b>{me.rating}{me.ratingCount ? ` (${me.ratingCount})` : ''}</b></div>
         <div className="stat"><button className={'btn ' + (me.online ? 'dark' : 'ok')} onClick={toggle} disabled={!me.approved}>{me.online ? 'Go offline' : 'Go online'}</button></div>
       </div>
       {err && <p className="err">{err}</p>}
-            {geoErr && <p className="err">{geoErr} <button className="link" onClick={() => { setFake(true); setGeoErr(''); setPos({ lat: 22.5726, lng: 88.3639 }); }}>Use test location</button></p>}
+      {geoErr && <p className="err">{geoErr} <button className="link" onClick={() => { setFake(true); setGeoErr(''); setPos({ lat: 22.5726, lng: 88.3639 }); }}>Use test location</button></p>}
       {fake && <p className="hint">Test location is on. Tap the map to move your car. <button className="link" onClick={() => { setFake(false); setPos(null); }}>Use real location</button></p>}
 
       <div className="grid">
@@ -108,7 +109,7 @@ function Dashboard({ first }) {
             {reqs.map(r => (
               <div className={'pax ' + (sel?._id === r._id ? 'sel' : '')} key={r._id} onClick={() => setSel(r)} style={{ cursor: 'pointer' }}>
                 <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span className={'chip ' + r.type}>{r.type}</span></div>
-                                {near(r) != null && <div className="muted"><b>{near(r).toFixed(1)} km from you</b></div>}
+                {near(r) != null && <div className="muted"><b>{near(r).toFixed(1)} km from you</b></div>}
                 <div className="muted">{time(r.time)} · {r.distanceKm} km · {r.passengers.length} rider(s) · total {rupee(r.totalFare)}</div>
                 <button className="btn" disabled={!!active} onClick={e => { e.stopPropagation(); post(r._id, 'accept')(); }}>Accept</button>
               </div>
@@ -118,20 +119,41 @@ function Dashboard({ first }) {
           <div className="card">
             <h3>Ride history</h3>
             {!rides.length && <p className="muted">Completed and cancelled rides show up here.</p>}
-                        {rides.filter(r => !['accepted', 'started'].includes(r.status)).map(r => (
-              <div className="pax" key={r._id}>
-                {r.pickup.label} to {r.drop.label} · {rupee(r.totalFare)} <span className={'chip ' + r.status}>{r.status}</span>
-                <RateRiders ride={r} onDone={load} />
-              </div>
+            {rides.filter(r => !['accepted', 'started'].includes(r.status)).map(r => (
+              <HistoryItem key={r._id} r={r} meId={me._id || me.id} onDone={load} />
             ))}
             <p><b>Total earned: {rupee(sum(done))}</b></p>
           </div>
         </div>
-       <RideMap pickup={shown?.pickup} drop={shown?.drop} car={pos} carLabel="You" onPick={fake ? setPos : undefined} height={460} />
+        <RideMap pickup={shown?.pickup} drop={shown?.drop} car={pos} carLabel="You" onPick={fake ? setPos : undefined} height={460} />
       </div>
     </>
   );
 }
+
+function HistoryItem({ r, meId, onDone }) {
+  const when = r.updatedAt || r.time;
+  const got = (r.ratings || []).filter(x => String(x.to) === String(meId));
+  const nameOf = id => r.passengers.find(p => String(p.user._id || p.user) === String(id))?.user.name || 'Passenger';
+  return (
+    <div className="pax">
+      <div className="row spread">
+        <b>{r.pickup.label} to {r.drop.label}</b>
+        <span className={'chip ' + r.status}>{r.status}</span>
+      </div>
+      <div className="muted">{dateStr(when)} · {r.distanceKm} km · {r.passengers.length} rider(s) · {rupee(r.totalFare)}</div>
+      {r.status === 'completed' && (got.length
+        ? got.map((x, i) => (
+            <p key={i} className="muted">
+              {nameOf(x.from)} rated you <Stars n={x.stars} />{x.comment ? ` · "${x.comment}"` : ''}
+            </p>
+          ))
+        : <p className="muted">No rating from passengers yet.</p>)}
+      <RateRiders ride={r} onDone={onDone} />
+    </div>
+  );
+}
+
 function Stars({ n }) {
   return <span className="stars-ro" aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>;
 }
@@ -161,14 +183,15 @@ function RateBox({ rideId, to, who, onDone }) {
     </div>
   );
 }
+
 function RateRiders({ ride, onDone }) {
-  const me = session.get().user.id;
+  const u = session.get().user, me = u.id || u._id;
   if (ride.status !== 'completed') return null;
   return ride.passengers.map(p => {
     const uid = p.user._id || p.user;
     const given = (ride.ratings || []).find(x => String(x.from) === String(me) && String(x.to) === String(uid));
     return given
-      ? <p key={uid} className="muted">You rated {p.user.name} <Stars n={given.stars} /></p>
+      ? <p key={uid} className="muted">You rated {p.user.name} <Stars n={given.stars} />{given.comment ? ` · "${given.comment}"` : ''}</p>
       : <RateBox key={uid} rideId={ride._id} to={uid} who={p.user.name} onDone={onDone} />;
   });
 }
