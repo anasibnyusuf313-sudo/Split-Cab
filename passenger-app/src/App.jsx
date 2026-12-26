@@ -205,7 +205,6 @@ const act = (id, what) => async () => {
                 ? <p className="muted">You rated {r.driver.name} <Stars n={given.stars} />{given.comment ? ` · "${given.comment}"` : ''}</p>
                 : <RateBox rideId={r._id} to={r.driver._id} who={r.driver.name} onDone={load} />;
             })()}
-            {r.status === 'completed' && <RateRiders ride={r} onDone={load} />}
           </div>
         );
       })}

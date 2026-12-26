@@ -118,14 +118,13 @@ function Dashboard({ first }) {
           <div className="card">
             <h3>Ride history</h3>
             {!rides.length && <p className="muted">Completed and cancelled rides show up here.</p>}
-            {rides.filter(r => !['accepted', 'started'].includes(r.status)).map(r => (
-              <div className="pax" key={r._id}>{r.pickup.label} to {r.drop.label} · {rupee(r.totalFare)} <span className={'chip ' + r.status}>{r.status}</span></div>
+                        {rides.filter(r => !['accepted', 'started'].includes(r.status)).map(r => (
+              <div className="pax" key={r._id}>
+                {r.pickup.label} to {r.drop.label} · {rupee(r.totalFare)} <span className={'chip ' + r.status}>{r.status}</span>
+                <RateRiders ride={r} onDone={load} />
+              </div>
             ))}
             <p><b>Total earned: {rupee(sum(done))}</b></p>
-            <div className="card" key={r._id}>
-                 ...ride details...
-            <RateRiders ride={r} onDone={load} />
-          </div>
           </div>
         </div>
        <RideMap pickup={shown?.pickup} drop={shown?.drop} car={pos} carLabel="You" onPick={fake ? setPos : undefined} height={460} />
