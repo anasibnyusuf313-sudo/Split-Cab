@@ -412,5 +412,16 @@ td{border-bottom:1px solid #e6eaec}
 .auth.card{border-left-color:var(--sc-taxi) !important}
 .auth h2::after{display:none}
 .auth .hint{background:#fff3c4 !important;border-left:4px solid var(--sc-taxi);border-radius:3px !important;color:var(--sc-ink) !important}
+
+/* ===== RATINGS ===== */
+.rate { margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(0,0,0,.2); }
+.rate .stars { display: flex; gap: 6px; margin: 8px 0; }
+.rate .stars .star {
+  width: 40px; height: 40px; padding: 0; font-size: 24px; line-height: 1;
+  background: #fff; color: #b8b8b8; border: 2px solid #d0d0d0; border-radius: 8px; cursor: pointer;
+}
+.rate .stars .star.on { background: #f6b800; color: #14171c; border-color: #14171c; }
+.rate input { width: 100%; margin-bottom: 8px; }
+.stars-ro { color: #f6b800; letter-spacing: 2px; }
 /* ===== END THEME ===== */
 
