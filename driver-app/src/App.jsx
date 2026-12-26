@@ -32,6 +32,7 @@ function Dashboard({ first }) {
   const [fake, setFake] = useState(false);
   const [geoErr, setGeoErr] = useState('');
   const [err, setErr] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   const load = async () => {
     const m = await api('/me'); setMe(m);
@@ -49,6 +50,14 @@ function Dashboard({ first }) {
   const sum = l => l.reduce((a, r) => a + r.totalFare, 0);
   const seats = me.vehicle?.seats || 4;
   const shown = active || sel;
+  const whenOf = r => new Date(r.updatedAt || r.time);
+  const history = rides.filter(r => !['accepted', 'started'].includes(r.status)).sort((a, b) => whenOf(b) - whenOf(a));
+  const groups = [];
+  history.forEach(r => {
+    const label = whenOf(r).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+    const g = groups.find(x => x.label === label);
+    if (g) g.items.push(r); else groups.push({ label, items: [r] });
+  });
 
   // live location: only while online or on a ride
   useEffect(() => {
@@ -68,6 +77,8 @@ function Dashboard({ first }) {
   }, [pos?.lat, pos?.lng]);
 
   const near = r => (pos && r.pickup ? km(pos, r.pickup) : null);
+  const forMe = r => String(r.requestedDriver?._id || r.requestedDriver || '') === String(me._id || me.id);
+  const sortedReqs = [...reqs].sort((a, b) => (forMe(b) - forMe(a)) || ((near(a) ?? 1e9) - (near(b) ?? 1e9)));
 
   return (
     <>
@@ -106,9 +117,9 @@ function Dashboard({ first }) {
             <h3>Ride requests</h3>
             {!me.online && <p className="muted">Go online to see requests.</p>}
             {me.online && !reqs.length && <p className="muted">No requests right now. This list refreshes automatically.</p>}
-            {reqs.map(r => (
+            {sortedReqs.map(r => (
               <div className={'pax ' + (sel?._id === r._id ? 'sel' : '')} key={r._id} onClick={() => setSel(r)} style={{ cursor: 'pointer' }}>
-                <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span className={'chip ' + r.type}>{r.type}</span></div>
+                <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span>{forMe(r) && <span className="chip ok">Requested you</span>} <span className={'chip ' + r.type}>{r.type}</span></span></div>
                 {near(r) != null && <div className="muted"><b>{near(r).toFixed(1)} km from you</b></div>}
                 <div className="muted">{time(r.time)} · {r.distanceKm} km · {r.passengers.length} rider(s) · total {rupee(r.totalFare)}</div>
                 <button className="btn" disabled={!!active} onClick={e => { e.stopPropagation(); post(r._id, 'accept')(); }}>Accept</button>
@@ -119,9 +130,20 @@ function Dashboard({ first }) {
           <div className="card">
             <h3>Ride history</h3>
             {!rides.length && <p className="muted">Completed and cancelled rides show up here.</p>}
-            {rides.filter(r => !['accepted', 'started'].includes(r.status)).map(r => (
+            {!showAll && history.slice(0, 5).map(r => (
               <HistoryItem key={r._id} r={r} meId={me._id || me.id} onDone={load} />
             ))}
+            {showAll && groups.map(g => (
+              <div key={g.label}>
+                <h4 className="day">{g.label} <span className="muted">· {g.items.length} ride(s) · {rupee(sum(g.items.filter(r => r.status === 'completed')))}</span></h4>
+                {g.items.map(r => <HistoryItem key={r._id} r={r} meId={me._id || me.id} onDone={load} />)}
+              </div>
+            ))}
+            {history.length > 5 && (
+              <button className="btn line" onClick={() => setShowAll(!showAll)}>
+                {showAll ? 'Show less' : `Show all history (${history.length})`}
+              </button>
+            )}
             <p><b>Total earned: {rupee(sum(done))}</b></p>
           </div>
         </div>

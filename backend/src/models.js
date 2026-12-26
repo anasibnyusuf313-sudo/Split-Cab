@@ -19,6 +19,7 @@ const Ride = m.model('Ride', new S({
   type: { type: String, enum: ['normal', 'shared'] },
   status: { type: String, default: 'requested' }, // requested > accepted > started > completed | cancelled
   driver: { type: S.Types.ObjectId, ref: 'User', default: null },
+  requestedDriver: { type: S.Types.ObjectId, ref: 'User', default: null }, // passenger chose this driver
   ratings: [{
   from: { type: S.Types.ObjectId, ref: 'User' },
   to: { type: S.Types.ObjectId, ref: 'User' },

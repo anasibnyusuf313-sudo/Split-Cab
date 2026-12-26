@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+﻿import { useState, useEffect } from 'react';
 import Shell from './Shell';
 import Auth from './Auth';
 import RideMap from './RideMap';
@@ -37,6 +37,28 @@ function Book({ done }) {
   const [time, setTime] = useState(soon());
   const [matches, setMatches] = useState(null);
   const [err, setErr] = useState('');
+  const [drivers, setDrivers] = useState([]);
+  const [chosen, setChosen] = useState(null);
+
+  // drivers online within 3 km of the pickup, refreshed every 5 seconds
+  useEffect(() => {
+    if (!pickup) { setDrivers([]); setChosen(null); return; }
+    let on = true;
+    const go = async () => {
+      try {
+        const list = await api(`/drivers/nearby?lat=${pickup.lat}&lng=${pickup.lng}`);
+        if (!on) return;
+        setDrivers(list);
+        setChosen(c => (list.some(x => x.id === c) ? c : null));
+      } catch { /* ignore, try again */ }
+    };
+    go();
+    const t = setInterval(go, 5000);
+    return () => { on = false; clearInterval(t); };
+  }, [pickup?.lat, pickup?.lng]);
+  const pickDriver = id => setChosen(c => (c === id ? null : id));
+  const chosenDriver = drivers.find(x => x.id === chosen);
+  const withDriver = chosenDriver ? ` with ${chosenDriver.name}` : '';
 
   const d = pickup && drop ? km(pickup, drop) : 0;
   const idx = p => PLACES.findIndex(x => x.label === p?.label);
@@ -44,7 +66,7 @@ function Book({ done }) {
   const choose = set => e => { const p = PLACES[+e.target.value]; if (p) { set(p); setMatches(null); } };
   const run = f => async () => { setErr(''); try { await f(); } catch (x) { setErr(x.message); } };
 
-  const create = t => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time } }); done(); });
+  const create = t => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time, driverId: chosen } }); done(); });
   const find = run(async () => setMatches(await api(`/rides/matches?pLat=${pickup.lat}&pLng=${pickup.lng}&dLat=${drop.lat}&dLng=${drop.lng}&time=${new Date(time).toISOString()}`)));
   const join = id => run(async () => { await api(`/rides/${id}/join`, { method: 'POST', body: { pickup, drop } }); done(); });
 
@@ -75,6 +97,24 @@ function Book({ done }) {
           <p className="hint">Map taps set the <b>{setting}</b> point. <button className="link" onClick={() => setSetting(setting === 'pickup' ? 'drop' : 'pickup')}>Switch to {setting === 'pickup' ? 'drop' : 'pickup'}</button></p>
         </div>
 
+        {pickup && (
+          <div className="card">
+            <h3>Drivers near your pickup</h3>
+            <p className="hint">Online drivers within 3 km. Choose one and your request goes only to that driver, or choose none and any driver can accept.</p>
+            {!drivers.length && <p className="muted">No drivers online within 3 km right now. This list refreshes automatically.</p>}
+            {drivers.map(x => (
+              <div key={x.id} className={'pax ' + (chosen === x.id ? 'sel' : '')}>
+                <div className="row spread">
+                  <b>{x.name}</b>
+                  <span className="muted">{x.distanceKm} km away</span>
+                </div>
+                <div className="muted">{x.vehicle?.model || 'Cab'} · {x.vehicle?.plate} · {x.vehicle?.seats || 4} seats · {x.rating ? `★ ${x.rating} (${x.ratingCount || 0})` : 'New driver'}</div>
+                <button className={'btn ' + (chosen === x.id ? 'ok' : 'line')} onClick={() => pickDriver(x.id)}>{chosen === x.id ? 'Chosen ✓ (tap to undo)' : 'Choose this driver'}</button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {d > 0 && (
           <div className="card">
             <p className="muted">{d.toFixed(1)} km</p>
@@ -84,10 +124,10 @@ function Book({ done }) {
                   <p>With one more rider: about <b>{rupee(Math.round(fare(d * 1.1) / 2))}</b> each</p></>}
             {err && <p className="err">{err}</p>}
             {type === 'normal'
-              ? <button className="btn" onClick={create('normal')}>Book cab</button>
+              ? <button className="btn" onClick={create('normal')}>{`Book cab${withDriver}`}</button>
               : <div className="row">
                   <button className="btn" onClick={find}>Find matching rides</button>
-                  <button className="btn dark" onClick={create('shared')}>Start a new shared ride</button>
+                  <button className="btn dark" onClick={create('shared')}>{`Start a new shared ride${withDriver}`}</button>
                 </div>}
           </div>
         )}
@@ -106,7 +146,7 @@ function Book({ done }) {
           </div>
         )}
       </div>
-      <RideMap pickup={pickup} drop={drop} onPick={mapPick} height={460} />
+      <RideMap pickup={pickup} drop={drop} onPick={mapPick} height={460} drivers={pickup ? drivers : undefined} chosenId={chosen} onDriver={x => pickDriver(x.id)} />
     </div>
   );
 }
@@ -192,7 +232,7 @@ const act = (id, what) => async () => {
               <h3>{mine.pickup.label} to {mine.drop.label}</h3>
               <span><span className={'chip ' + r.type}>{r.type}</span> <span className={'chip ' + r.status}>{r.status}</span></span>
             </div>
-            <p>{r.driver ? <>Driver: <b>{r.driver.name}</b> · {r.driver.vehicle?.model} · {r.driver.vehicle?.plate}</> : <span className="muted">Waiting for a driver to accept…</span>}</p>
+            <p>{r.driver ? <>Driver: <b>{r.driver.name}</b> · {r.driver.vehicle?.model} · {r.driver.vehicle?.plate}</> : <span className="muted">{r.requestedDriver ? `Waiting for ${r.requestedDriver.name} to accept…` : 'Waiting for a driver to accept…'}</span>}</p>
             <p>Riders: {r.passengers.map(p => p.user.name).join(', ')} ({r.passengers.length} on board)</p>
             <p>Your fare: <b>{rupee(mine.share)}</b> {mine.soloFare > mine.share && <span className="chip ok">You save {rupee(mine.soloFare - mine.share)}</span>} <span className="muted">· cab total {rupee(r.totalFare)}</span></p>
                <div className="row">

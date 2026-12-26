@@ -23,8 +23,9 @@ const auth = (...roles) => async (q, s, next) => {
 };
 const pub = u => ({ id: u._id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, vehicle: u.vehicle, rating: u.rating });
 const sign = u => ({ token: jwt.sign({ id: u._id }, SECRET, { expiresIn: '7d' }), user: pub(u) });
-const pop = q => q.populate('driver', 'name phone vehicle rating').populate('passengers.user', 'name phone rating');
+const pop = q => q.populate('driver', 'name phone vehicle rating').populate('requestedDriver', 'name').populate('passengers.user', 'name phone rating');
 const ACTIVE = ['requested', 'accepted', 'started'];
+const NEAR_KM = 3;
 
 // ---------- Auth ----------
 r.post('/auth/register', h(async (q, s) => {
@@ -44,13 +45,33 @@ r.get('/me', auth(), (q, s) => s.json(pub(q.user)));
 
 // ---------- Passenger ----------
 r.post('/rides', auth('passenger'), h(async (q, s) => {
-  const { type, pickup, drop, time } = q.body;
+  const { type, pickup, drop, time, driverId } = q.body;
   if (!pickup || !drop) throw new Error('Choose a pickup and a drop point');
   if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
-  const ride = new Ride({ type, pickup, drop, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop }] });
+  let requestedDriver = null;
+  if (driverId) {
+    const d = await User.findOne({ _id: driverId, role: 'driver', approved: true, online: true });
+    if (!d || !d.location || d.location.lat == null || km(d.location, pickup) > NEAR_KM) throw new Error('That driver is no longer available near you. Please choose another.');
+    if (await Ride.findOne({ driver: d._id, status: { $in: ['accepted', 'started'] } })) throw new Error('That driver just took another ride. Please choose another.');
+    requestedDriver = d._id;
+  }
+  const ride = new Ride({ type, pickup, drop, requestedDriver, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop }] });
   recalc(ride);
   await ride.save();
   s.json(ride);
+}));
+
+// Online drivers within 3 km of a point, nearest first (for the passenger to choose from)
+r.get('/drivers/nearby', auth('passenger'), h(async (q, s) => {
+  const p = { lat: +q.query.lat, lng: +q.query.lng };
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) throw new Error('Choose a pickup first');
+  const drivers = await User.find({ role: 'driver', approved: true, online: true, 'location.lat': { $ne: null } }).select('name vehicle rating ratingCount location');
+  const busy = (await Ride.find({ status: { $in: ['accepted', 'started'] }, driver: { $in: drivers.map(d => d._id) } }).select('driver')).map(x => String(x.driver));
+  s.json(drivers
+    .filter(d => !busy.includes(String(d._id)))
+    .map(d => ({ id: d._id, name: d.name, vehicle: d.vehicle, rating: d.rating, ratingCount: d.ratingCount, lat: d.location.lat, lng: d.location.lng, distanceKm: Math.round(km(d.location, p) * 10) / 10 }))
+    .filter(d => d.distanceKm <= NEAR_KM)
+    .sort((a, b) => a.distanceKm - b.distanceKm));
 }));
 
 // Shared-ride matching: pickups close, drops close, times within 15 min, seat free.
@@ -127,7 +148,7 @@ r.patch('/driver/online', auth('driver'), h(async (q, s) => {
 r.get('/driver/requests', auth('driver'), h(async (q, s) => {
   if (!q.user.approved || !q.user.online) return s.json([]);
   const seats = q.user.vehicle?.seats || DEFAULT_SEATS;
-  const rides = await pop(Ride.find({ status: 'requested', driver: null }).sort('time'));
+  const rides = await pop(Ride.find({ status: 'requested', driver: null, $or: [{ requestedDriver: null }, { requestedDriver: q.user._id }] }).sort('time'));
   s.json(rides.filter(x => x.passengers.length <= seats));
 }));
 r.get('/driver/rides', auth('driver'), h(async (q, s) =>
@@ -139,6 +160,7 @@ r.post('/rides/:id/accept', auth('driver'), h(async (q, s) => {
     throw new Error('Finish your current ride first (no overlapping bookings)');
   const ride = await Ride.findOne({ _id: q.params.id, status: 'requested', driver: null });
   if (!ride) throw new Error('Another driver already took this ride');
+  if (ride.requestedDriver && !same(ride.requestedDriver, q.user)) throw new Error('The passenger requested a different driver for this ride');
   if (ride.passengers.length > (q.user.vehicle?.seats || DEFAULT_SEATS)) throw new Error('Not enough seats in your vehicle');
   ride.driver = q.user._id;
   ride.status = 'accepted';
