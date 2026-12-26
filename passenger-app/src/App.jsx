@@ -195,13 +195,49 @@ const act = (id, what) => async () => {
             <p>{r.driver ? <>Driver: <b>{r.driver.name}</b> · {r.driver.vehicle?.model} · {r.driver.vehicle?.plate}</> : <span className="muted">Waiting for a driver to accept…</span>}</p>
             <p>Riders: {r.passengers.map(p => p.user.name).join(', ')} ({r.passengers.length} on board)</p>
             <p>Your fare: <b>{rupee(mine.share)}</b> {mine.soloFare > mine.share && <span className="chip ok">You save {rupee(mine.soloFare - mine.share)}</span>} <span className="muted">· cab total {rupee(r.totalFare)}</span></p>
-            <div className="row">
-                            {r.status === 'completed' && (mine.paid ? <span className="chip ok">Paid</span> : <button className="btn ok" disabled={busy} onClick={payNow(r._id)}>{busy ? 'Please wait…' : `Pay ${rupee(mine.share)} (test mode)`}</button>)}
+               <div className="row">
+              {r.status === 'completed' && (mine.paid ? <span className="chip ok">Paid</span> : <button className="btn ok" disabled={busy} onClick={payNow(r._id)}>{busy ? 'Please wait…' : `Pay ${rupee(mine.share)} (test mode)`}</button>)}
               {['requested', 'accepted'].includes(r.status) && <button className="btn line" disabled={busy} onClick={act(r._id, 'cancel')}>{busy ? 'Please wait…' : 'Cancel'}</button>}
             </div>
+            {r.status === 'completed' && r.driver && (() => {
+              const given = (r.ratings || []).find(x => String(x.from) === String(me));
+              return given
+                ? <p className="muted">You rated {r.driver.name} <Stars n={given.stars} />{given.comment ? ` · "${given.comment}"` : ''}</p>
+                : <RateBox rideId={r._id} to={r.driver._id} who={r.driver.name} onDone={load} />;
+            })()}
+            {r.status === 'completed' && <RateRiders ride={r} onDone={load} />}
           </div>
         );
       })}
     </>
+  );
+}
+function Stars({ n }) {
+  return <span className="stars-ro" aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>;
+}
+
+function RateBox({ rideId, to, who, onDone }) {
+  const [stars, setStars] = useState(0);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const send = async () => {
+    if (!stars || busy) return;
+    setBusy(true); setErr('');
+    try { await api(`/rides/${rideId}/rate`, { method: 'POST', body: { to, stars, comment: text } }); onDone(); }
+    catch (e) { setErr(e.message); setBusy(false); }
+  };
+  return (
+    <div className="rate">
+      <p className="muted">Rate {who}</p>
+      <div className="stars" role="radiogroup" aria-label={`Rate ${who}`}>
+        {[1, 2, 3, 4, 5].map(n => (
+          <button key={n} type="button" role="radio" aria-checked={stars === n} className={'star' + (n <= stars ? ' on' : '')} onClick={() => setStars(n)}>★</button>
+        ))}
+      </div>
+      <input placeholder="Add feedback (optional)" maxLength={300} value={text} onChange={e => setText(e.target.value)} />
+      {err && <p className="err">{err}</p>}
+      <button className="btn" disabled={!stars || busy} onClick={send}>{busy ? 'Sending…' : 'Send rating'}</button>
+    </div>
   );
 }

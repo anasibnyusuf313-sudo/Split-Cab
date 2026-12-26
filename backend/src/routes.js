@@ -154,6 +154,32 @@ for (const [path, from, to] of [['start', 'accepted', 'started'], ['complete', '
     s.json({ ok: true });
   }));
 }
+
+r.post('/rides/:id/rate', auth('passenger', 'driver'), h(async (q, s) => {
+  const ride = await Ride.findById(q.params.id);
+  if (!ride || ride.status !== 'completed') throw new Error('You can rate a ride after it is completed');
+  const stars = Math.round(+q.body.stars);
+  if (!(stars >= 1 && stars <= 5)) throw new Error('Choose 1 to 5 stars');
+  const me = q.user._id;
+  let to;
+  if (q.user.role === 'passenger') {
+    if (!ride.driver || !ride.passengers.some(p => same(p.user, me))) throw new Error('This is not your ride');
+    to = ride.driver;
+  } else {
+    if (!ride.driver || !same(ride.driver, me)) throw new Error('This is not your ride');
+    to = q.body.to;
+    if (!ride.passengers.some(p => same(p.user, to))) throw new Error('That person was not on this ride');
+  }
+  if ((ride.ratings || []).some(x => same(x.from, me) && same(x.to, to))) throw new Error('You already rated this person');
+  ride.ratings.push({ from: me, to, stars, comment: String(q.body.comment || '').slice(0, 300) });
+  await ride.save();
+  const u = await User.findById(to);
+  const n = u.ratingCount || 0;
+  const avg = n ? Math.round(((u.rating * n + stars) / (n + 1)) * 10) / 10 : stars;
+  await User.updateOne({ _id: to }, { rating: avg, ratingCount: n + 1 });
+  s.json({ ok: true });
+}));
+
 r.patch('/driver/location', auth('driver'), h(async (q, s) => {
   const lat = Number(q.body.lat), lng = Number(q.body.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('Invalid location');

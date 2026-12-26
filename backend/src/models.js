@@ -11,6 +11,7 @@ const User = m.model('User', new S({
   online: { type: Boolean, default: false },
   vehicle: { model: String, plate: String, seats: { type: Number, default: 4 } },
   rating: { type: Number, default: 4.8 },
+  ratingCount: { type: Number, default: 0 },
   location: { lat: Number, lng: Number, at: Date }
 }, { timestamps: true }));
 
@@ -18,6 +19,13 @@ const Ride = m.model('Ride', new S({
   type: { type: String, enum: ['normal', 'shared'] },
   status: { type: String, default: 'requested' }, // requested > accepted > started > completed | cancelled
   driver: { type: S.Types.ObjectId, ref: 'User', default: null },
+  ratings: [{
+  from: { type: S.Types.ObjectId, ref: 'User' },
+  to: { type: S.Types.ObjectId, ref: 'User' },
+  stars: Number,
+  comment: String,
+  at: { type: Date, default: Date.now }
+}],
   passengers: [{
     user: { type: S.Types.ObjectId, ref: 'User' },
     pickup: Pt, drop: Pt,

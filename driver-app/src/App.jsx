@@ -122,10 +122,54 @@ function Dashboard({ first }) {
               <div className="pax" key={r._id}>{r.pickup.label} to {r.drop.label} · {rupee(r.totalFare)} <span className={'chip ' + r.status}>{r.status}</span></div>
             ))}
             <p><b>Total earned: {rupee(sum(done))}</b></p>
+            <div className="card" key={r._id}>
+                 ...ride details...
+            <RateRiders ride={r} onDone={load} />
+          </div>
           </div>
         </div>
        <RideMap pickup={shown?.pickup} drop={shown?.drop} car={pos} carLabel="You" onPick={fake ? setPos : undefined} height={460} />
       </div>
     </>
   );
+}
+function Stars({ n }) {
+  return <span className="stars-ro" aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>;
+}
+
+function RateBox({ rideId, to, who, onDone }) {
+  const [stars, setStars] = useState(0);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const send = async () => {
+    if (!stars || busy) return;
+    setBusy(true); setErr('');
+    try { await api(`/rides/${rideId}/rate`, { method: 'POST', body: { to, stars, comment: text } }); onDone(); }
+    catch (e) { setErr(e.message); setBusy(false); }
+  };
+  return (
+    <div className="rate">
+      <p className="muted">Rate {who}</p>
+      <div className="stars" role="radiogroup" aria-label={`Rate ${who}`}>
+        {[1, 2, 3, 4, 5].map(n => (
+          <button key={n} type="button" role="radio" aria-checked={stars === n} className={'star' + (n <= stars ? ' on' : '')} onClick={() => setStars(n)}>★</button>
+        ))}
+      </div>
+      <input placeholder="Add feedback (optional)" maxLength={300} value={text} onChange={e => setText(e.target.value)} />
+      {err && <p className="err">{err}</p>}
+      <button className="btn" disabled={!stars || busy} onClick={send}>{busy ? 'Sending…' : 'Send rating'}</button>
+    </div>
+  );
+}
+function RateRiders({ ride, onDone }) {
+  const me = session.get().user.id;
+  if (ride.status !== 'completed') return null;
+  return ride.passengers.map(p => {
+    const uid = p.user._id || p.user;
+    const given = (ride.ratings || []).find(x => String(x.from) === String(me) && String(x.to) === String(uid));
+    return given
+      ? <p key={uid} className="muted">You rated {p.user.name} <Stars n={given.stars} /></p>
+      : <RateBox key={uid} rideId={ride._id} to={uid} who={p.user.name} onDone={onDone} />;
+  });
 }
