@@ -27,7 +27,7 @@ function Center({ p, enabled }) {
   useEffect(() => { if (p && enabled) map.setView([p.lat, p.lng], 13); }, [p?.lat, p?.lng, enabled]);
   return null;
 }
-export default function RideMap({ pickup, drop, onPick, car, carLabel = 'Driver', height = 320, drivers, chosenId, onDriver }) {
+export default function RideMap({ pickup, drop, onPick, car, carLabel = 'Driver', height = 320, drivers, chosenId, onDriver, route }) {
   return (
     <MapContainer center={[22.5726, 88.3639]} zoom={12} style={{ height }} className="map">
       <TileLayer attribution="© OpenStreetMap contributors" url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
@@ -37,7 +37,8 @@ export default function RideMap({ pickup, drop, onPick, car, carLabel = 'Driver'
       <Center p={pickup} enabled={!!drivers && !drop} />
       {pickup && <CircleMarker center={[pickup.lat, pickup.lng]} radius={10} pathOptions={{ color: '#1c2128', fillColor: '#ffc933', fillOpacity: 1 }} />}
       {drop && <CircleMarker center={[drop.lat, drop.lng]} radius={10} pathOptions={{ color: '#1c2128', fillColor: '#2563eb', fillOpacity: 1 }} />}
-      {pickup && drop && <Polyline positions={[[pickup.lat, pickup.lng], [drop.lat, drop.lng]]} pathOptions={{ color: '#2563eb', dashArray: '6 8' }} />}
+      {pickup && drop && !route && <Polyline positions={[[pickup.lat, pickup.lng], [drop.lat, drop.lng]]} pathOptions={{ color: '#2563eb', dashArray: '6 8' }} />}
+      {route && <Polyline positions={route} pathOptions={{ color: '#2a63c9', weight: 5, opacity: 0.85 }} />}
       {drivers && pickup && <Circle center={[pickup.lat, pickup.lng]} radius={3000} pathOptions={{ color: '#f6b800', weight: 1, dashArray: '4 6', fillOpacity: 0.05 }} />}
       {(drivers || []).map(d => (
         <CircleMarker key={d.id} center={[d.lat, d.lng]} radius={d.id === chosenId ? 11 : 8}

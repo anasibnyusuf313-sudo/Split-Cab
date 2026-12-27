@@ -19,6 +19,8 @@ const Ride = m.model('Ride', new S({
   type: { type: String, enum: ['normal', 'shared'] },
   status: { type: String, default: 'requested' }, // requested > accepted > started > completed | cancelled
   driver: { type: S.Types.ObjectId, ref: 'User', default: null },
+  shareToken: { type: String, index: true },
+  sos: { at: Date, by: { type: S.Types.ObjectId, ref: 'User' } },
   requestedDriver: { type: S.Types.ObjectId, ref: 'User', default: null }, // passenger chose this driver
   ratings: [{
   from: { type: S.Types.ObjectId, ref: 'User' },
@@ -30,7 +32,7 @@ const Ride = m.model('Ride', new S({
   passengers: [{
     user: { type: S.Types.ObjectId, ref: 'User' },
     pickup: Pt, drop: Pt,
-    soloFare: Number, share: Number,
+    soloFare: Number, share: Number, roadKm: Number,
     paid: { type: Boolean, default: false }
   }],
   pickup: Pt, drop: Pt,

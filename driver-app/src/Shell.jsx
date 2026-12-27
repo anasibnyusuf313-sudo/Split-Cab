@@ -1,10 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 // Where the public home page lives. Locally this default works; when deployed set VITE_HOME_URL.
 const LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 const HOME = import.meta.env.VITE_HOME_URL || (LOCAL ? 'http://localhost:5170' : '/');
 
 export default function Shell({ title, user, out, children }) {
+  const [dark, setDark] = useState(() => { try { return localStorage.getItem('splitcab-theme') === 'dark'; } catch { return false; } });
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    try { localStorage.setItem('splitcab-theme', dark ? 'dark' : 'light'); } catch { /* ignore */ }
+  }, [dark]);
   useEffect(() => {
     document.documentElement.dataset.role = title.toLowerCase();
     document.title = 'Split-Cab · ' + title;
@@ -23,6 +28,7 @@ export default function Shell({ title, user, out, children }) {
         </a>
         <span className="role">{title}</span>
         <span className="grow" />
+        <button className="btn ghost" style={{ marginRight: 10 }} onClick={() => setDark(!dark)} title="Switch light and dark">{dark ? '☀ Light' : '☾ Dark'}</button>
         {user ? (
           <div className="who">
             <span className="avatar">{user.name?.[0]?.toUpperCase()}</span>

@@ -1,7 +1,7 @@
 const r = require('express').Router();
 const jwt = require('jsonwebtoken'), bcrypt = require('bcryptjs');
 const { User, Ride } = require('./models');
-const { km, recalc } = require('./utils');
+const { km, recalc, road } = require('./utils');
 
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
@@ -55,7 +55,7 @@ r.post('/rides', auth('passenger'), h(async (q, s) => {
     if (await Ride.findOne({ driver: d._id, status: { $in: ['accepted', 'started'] } })) throw new Error('That driver just took another ride. Please choose another.');
     requestedDriver = d._id;
   }
-  const ride = new Ride({ type, pickup, drop, requestedDriver, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop }] });
+  const ride = new Ride({ type, pickup, drop, requestedDriver, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop, roadKm: (await road(pickup, drop)) || undefined }] });
   recalc(ride);
   await ride.save();
   s.json(ride);
@@ -91,7 +91,7 @@ r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
   if (!ride || ride.type !== 'shared' || !['requested', 'accepted'].includes(ride.status)) throw new Error('This ride is no longer available');
   if (ride.passengers.length >= seatsOf(ride)) throw new Error('No seats left');
   if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
-  ride.passengers.push({ user: q.user._id, pickup: q.body.pickup, drop: q.body.drop });
+  ride.passengers.push({ user: q.user._id, pickup: q.body.pickup, drop: q.body.drop, roadKm: (await road(q.body.pickup, q.body.drop)) || undefined });
   recalc(ride);
   await ride.save();
   s.json({ ok: true });
@@ -99,6 +99,33 @@ r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
 
 r.get('/rides/mine', auth('passenger'), h(async (q, s) =>
   s.json(await pop(Ride.find({ 'passengers.user': q.user._id }).sort('-createdAt')))));
+
+// ---- Safety: share a live trip link, and SOS ----
+r.post('/rides/:id/share', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findOne({ _id: q.params.id, 'passengers.user': q.user._id, status: { $in: ACTIVE } });
+  if (!ride) throw new Error('Only an active ride can be shared');
+  if (!ride.shareToken) { ride.shareToken = crypto.randomBytes(12).toString('hex'); await ride.save(); }
+  s.json({ token: ride.shareToken });
+}));
+// Public: anyone with the link sees the trip, the driver and the cab's position. No phone numbers or rider names.
+r.get('/track/:token', h(async (q, s) => {
+  const ride = await Ride.findOne({ shareToken: String(q.params.token) }).populate('driver', 'name vehicle location');
+  if (!ride) return s.status(404).json({ error: 'This trip link is not active' });
+  const live = ['accepted', 'started'].includes(ride.status);
+  const d = ride.driver, loc = d && d.location;
+  s.json({
+    status: ride.status, pickup: ride.pickup, drop: ride.drop, sos: !!(ride.sos && ride.sos.at),
+    driver: d ? { name: d.name, model: d.vehicle && d.vehicle.model, plate: d.vehicle && d.vehicle.plate } : null,
+    car: live && loc && loc.lat != null ? { lat: loc.lat, lng: loc.lng, at: loc.at, name: d.name } : null
+  });
+}));
+r.post('/rides/:id/sos', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findOne({ _id: q.params.id, 'passengers.user': q.user._id, status: { $in: ACTIVE } });
+  if (!ride) throw new Error('SOS works only during an active ride');
+  ride.sos = { at: new Date(), by: q.user._id };
+  await ride.save();
+  s.json({ ok: true });
+}));
 
 r.post('/rides/:id/cancel', auth('passenger'), h(async (q, s) => {
   const ride = await Ride.findById(q.params.id);
@@ -226,12 +253,13 @@ r.get('/admin/stats', auth('admin'), h(async (q, s) => {
     pendingDrivers: await User.countDocuments({ role: 'driver', approved: false }),
     rides: await Ride.countDocuments(),
     sharedRides: await Ride.countDocuments({ type: 'shared' }),
+    sosRides: await Ride.countDocuments({ 'sos.at': { $exists: true }, status: { $in: ACTIVE } }),
     revenue: done.reduce((a, x) => a + x.totalFare, 0)
   });
 }));
 r.get('/admin/drivers', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'driver' }).select('-password').sort('approved'))));
 r.get('/admin/users', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'passenger' }).select('-password'))));
-r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)))));
+r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)).populate('sos.by', 'name phone'))));
 r.delete('/admin/drivers/:id', auth('admin'), h(async (q, s) => {
   const d = await User.findOneAndDelete({ _id: q.params.id, role: 'driver', approved: false });
   if (!d) throw new Error('Only drivers awaiting approval can be rejected');

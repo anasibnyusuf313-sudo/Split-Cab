@@ -27,6 +27,19 @@ export const km = (a, b) => {
   return 2 * 6371 * Math.asin(Math.sqrt(x)) * 1.3;
 };
 export const fare = d => Math.round(30 + 12 * d);
+
+// Real driving route from the free OSRM service; null when unreachable (callers fall back to the estimate).
+export async function route(a, b) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, { signal: ctl.signal });
+    const j = await res.json();
+    const x = j.routes && j.routes[0];
+    if (!res.ok || !x) return null;
+    return { km: +(x.distance / 1000).toFixed(1), mins: Math.max(1, Math.round(x.duration / 60)), points: x.geometry.coordinates.map(([lng, lat]) => [lat, lng]) };
+  } catch { return null; } finally { clearTimeout(t); }
+}
 export const rupee = n => '₹' + (n ?? 0);
 
 export const PLACES = [

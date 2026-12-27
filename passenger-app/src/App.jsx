@@ -2,13 +2,15 @@
 import Shell from './Shell';
 import Auth from './Auth';
 import RideMap from './RideMap';
-import { api, session, km, fare, usePoll, PLACES, rupee } from './lib';
+import { api, session, km, fare, route, usePoll, PLACES, rupee } from './lib';
 
 const soon = () => { const d = new Date(Date.now() + 10 * 60000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 export default function App() {
   const [user, setUser] = useState(session.get()?.user);
   const out = () => { session.clear(); setUser(null); };
+  const track = new URLSearchParams(window.location.search).get('track'); // public trip link
+  if (track) return <Shell title="Passenger" user={null}><Track token={track} /></Shell>;
   return (
     <Shell title="Passenger" user={user} out={out}>
       {user ? <Home /> : <Auth role="passenger" hint="Demo login: 9000000003 / pass123" onDone={setUser} />}
@@ -39,6 +41,7 @@ function Book({ done }) {
   const [err, setErr] = useState('');
   const [drivers, setDrivers] = useState([]);
   const [chosen, setChosen] = useState(null);
+  const [rt, setRt] = useState(null); // real road route
 
   // drivers online within 3 km of the pickup, refreshed every 5 seconds
   useEffect(() => {
@@ -60,7 +63,15 @@ function Book({ done }) {
   const chosenDriver = drivers.find(x => x.id === chosen);
   const withDriver = chosenDriver ? ` with ${chosenDriver.name}` : '';
 
-  const d = pickup && drop ? km(pickup, drop) : 0;
+  useEffect(() => {
+    setRt(null);
+    if (!(pickup && drop)) return;
+    let on = true;
+    route(pickup, drop).then(x => { if (on) setRt(x); });
+    return () => { on = false; };
+  }, [pickup?.lat, pickup?.lng, drop?.lat, drop?.lng]);
+
+  const d = pickup && drop ? (rt ? rt.km : km(pickup, drop)) : 0;
   const idx = p => PLACES.findIndex(x => x.label === p?.label);
   const mapPick = p => { if (setting === 'pickup') { setPickup(p); setSetting('drop'); } else setDrop(p); setMatches(null); };
   const choose = set => e => { const p = PLACES[+e.target.value]; if (p) { set(p); setMatches(null); } };
@@ -117,11 +128,23 @@ function Book({ done }) {
 
         {d > 0 && (
           <div className="card">
-            <p className="muted">{d.toFixed(1)} km</p>
+            <p className="muted">{rt ? `${rt.km} km by road · about ${rt.mins} min` : `${d.toFixed(1)} km (estimate)`}</p>
             {type === 'normal'
               ? <div className="fare">{rupee(fare(d))}</div>
-              : <><div className="fare">{rupee(fare(d))} <span className="muted">riding alone</span></div>
-                  <p>With one more rider: about <b>{rupee(Math.round(fare(d * 1.1) / 2))}</b> each</p></>}
+              : <>
+                  <div className="fare">{rupee(fare(d))} <span className="muted">riding alone</span></div>
+                  <div className="opts">
+                    {[1, 2, 3, 4].map(n => {
+                      const each = Math.round(fare(d * (1 + 0.1 * (n - 1))) / n);
+                      return (
+                        <div key={n}>
+                          <span>{n === 1 ? 'Alone' : `With ${n - 1} more rider${n > 2 ? 's' : ''}`}</span>
+                          <b>{rupee(each)} each{n > 1 && fare(d) > each ? ` · save ${rupee(fare(d) - each)}` : ''}</b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>}
             {err && <p className="err">{err}</p>}
             {type === 'normal'
               ? <button className="btn" onClick={create('normal')}>{`Book cab${withDriver}`}</button>
@@ -146,7 +169,7 @@ function Book({ done }) {
           </div>
         )}
       </div>
-      <RideMap pickup={pickup} drop={drop} onPick={mapPick} height={460} drivers={pickup ? drivers : undefined} chosenId={chosen} onDriver={x => pickDriver(x.id)} />
+      <RideMap pickup={pickup} drop={drop} onPick={mapPick} height={460} route={rt?.points} drivers={pickup ? drivers : undefined} chosenId={chosen} onDriver={x => pickDriver(x.id)} />
     </div>
   );
 }
@@ -157,6 +180,8 @@ function Rides() {
   const [err, setErr] = useState('');
   const me = session.get().user.id;
   const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState('');
+  const [sos, setSos] = useState(null); // null | 'ask' | 'sent'
   const mineOf = r => r.passengers.find(p => (p.user._id || p.user) === me);
   const isActive = r => ['accepted', 'started'].includes(r.status) && mineOf(r);
 
@@ -168,6 +193,20 @@ function Rides() {
     try { setDpos(await api(`/rides/${a._id}/driver-location`)); } catch { setDpos(null); }
   };
   usePoll(load, 3000);
+
+  const share = async id => {
+    try {
+      const { token } = await api(`/rides/${id}/share`, { method: 'POST' });
+      const url = `${window.location.origin}${window.location.pathname}?track=${token}`;
+      setLink(url);
+      if (navigator.share) { try { await navigator.share({ title: 'Track my Split-Cab ride', url }); } catch { /* cancelled */ } }
+      else { try { await navigator.clipboard.writeText(url); } catch { /* the link is shown anyway */ } }
+    } catch (x) { setErr(x.message); }
+  };
+  const sendSos = async id => {
+    try { await api(`/rides/${id}/sos`, { method: 'POST' }); setSos('sent'); }
+    catch (x) { setErr(x.message); }
+  };
 
   const loadRazorpay = () => new Promise(res => {
     if (window.Razorpay) return res(true);
@@ -221,6 +260,30 @@ const act = (id, what) => async () => {
             {dpos ? `${dpos.name} · location updated ${ago}s ago` : 'Waiting for the driver’s location…'}
           </p>
           <RideMap pickup={activeMine.pickup} drop={activeMine.drop} car={dpos} carLabel="Driver" height={320} />
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn dark" onClick={() => share(active._id)}>Share trip</button>
+            <button className="btn bad" onClick={() => setSos(sos ? null : 'ask')}>SOS</button>
+          </div>
+          {link && <p className="hint">Trip link ready (copied if your browser allows it): <b style={{ wordBreak: 'break-all' }}>{link}</b></p>}
+          {sos && (
+            <div className="sos-box">
+              {sos === 'ask'
+                ? <>
+                    <b>Do you need help?</b>
+                    <p className="muted">If you are in danger, call 112 now. You can also alert Split-Cab, and the admin will see this ride flagged.</p>
+                    <div className="row">
+                      <a className="btn bad" href="tel:112">Call 112</a>
+                      <button className="btn dark" onClick={() => sendSos(active._id)}>Alert Split-Cab</button>
+                      <button className="btn line" onClick={() => setSos(null)}>I am safe</button>
+                    </div>
+                  </>
+                : <>
+                    <b>Split-Cab has been alerted.</b>
+                    <p className="muted">The ride is flagged in the admin panel. If you are in danger, call 112 now, and share your trip link with someone you trust.</p>
+                    <div className="row"><a className="btn bad" href="tel:112">Call 112</a><button className="btn dark" onClick={() => share(active._id)}>Share trip</button></div>
+                  </>}
+            </div>
+          )}
         </div>
       )}
       {rides.map(r => {
@@ -251,6 +314,28 @@ const act = (id, what) => async () => {
     </>
   );
 }
+// Public page opened from a shared trip link: no login needed
+function Track({ token }) {
+  const [t, setT] = useState(undefined);
+  usePoll(async () => {
+    try { setT(await api(`/track/${token}`)); }
+    catch (e) { if (/not active/i.test(e.message)) setT(null); }
+  }, 4000);
+  if (t === undefined) return <p className="muted">Loading the trip…</p>;
+  if (t === null) return <div className="card"><h3>Trip link not active</h3><p className="muted">This link is wrong or the ride is no longer available.</p></div>;
+  const ago = t.car?.at ? Math.max(0, Math.round((Date.now() - new Date(t.car.at)) / 1000)) : null;
+  return (
+    <div className="card sel">
+      <div className="row spread"><h3>Live trip</h3><span className={'chip ' + t.status}>{t.status}</span></div>
+      {t.sos && <p className="err">The rider pressed SOS. Please call them now.</p>}
+      <p><b>{t.pickup?.label} to {t.drop?.label}</b></p>
+      <p>{t.driver ? <>Driver: <b>{t.driver.name}</b> · {t.driver.model} · {t.driver.plate}</> : <span className="muted">Waiting for a driver to accept…</span>}</p>
+      <p className="muted">{t.car ? `Cab location updated ${ago}s ago` : t.status === 'completed' ? 'The trip is complete.' : 'The cab location will appear once a driver is on the way.'}</p>
+      <RideMap pickup={t.pickup} drop={t.drop} car={t.car} carLabel="Cab" height={380} />
+    </div>
+  );
+}
+
 function Stars({ n }) {
   return <span className="stars-ro" aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>;
 }
