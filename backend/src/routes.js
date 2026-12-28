@@ -21,11 +21,13 @@ const auth = (...roles) => async (q, s, next) => {
     next();
   } catch { s.status(401).json({ error: 'Please log in' }); }
 };
-const pub = u => ({ id: u._id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, vehicle: u.vehicle, rating: u.rating });
+const pub = u => ({ id: u._id, name: u.name, phone: u.phone, role: u.role, approved: u.approved, online: u.online, vehicle: u.vehicle, rating: u.rating, gender: u.gender });
 const sign = u => ({ token: jwt.sign({ id: u._id }, SECRET, { expiresIn: '7d' }), user: pub(u) });
 const pop = q => q.populate('driver', 'name phone vehicle rating').populate('requestedDriver', 'name').populate('passengers.user', 'name phone rating');
 const ACTIVE = ['requested', 'accepted', 'started'];
 const NEAR_KM = 3;
+const GENDERS = ['female', 'male', 'other'];
+const isWoman = u => u.gender === 'female';
 const OPEN_SOS = { 'sos.at': { $ne: null }, 'sos.handledAt': null };
 
 // A chosen driver has 2 minutes to accept. After that the ride is open to every driver.
@@ -35,11 +37,12 @@ const chosenMsLeft = ride => (ride.requestedDriver ? Math.max(0, +ride.createdAt
 
 // ---------- Auth ----------
 r.post('/auth/register', h(async (q, s) => {
-  const { name, phone, password, role, vehicle } = q.body;
+  const { name, phone, password, role, vehicle, gender } = q.body;
   if (!name || !phone || !password) throw new Error('Name, phone and password are required');
   if (!['passenger', 'driver'].includes(role)) throw new Error('Invalid role');
+  if (gender && !GENDERS.includes(gender)) throw new Error('Choose a gender from the list');
   if (await User.findOne({ phone })) throw new Error('This phone number is already registered');
-  const u = await User.create({ name, phone, password: await bcrypt.hash(password, 8), role, approved: role !== 'driver', vehicle });
+  const u = await User.create({ name, phone, password: await bcrypt.hash(password, 8), role, approved: role !== 'driver', vehicle, gender: role === 'passenger' && gender ? gender : undefined });
   s.json(sign(u));
 }));
 r.post('/auth/login', h(async (q, s) => {
@@ -48,10 +51,20 @@ r.post('/auth/login', h(async (q, s) => {
   s.json(sign(u));
 }));
 r.get('/me', auth(), (q, s) => s.json(pub(q.user)));
+// Accounts made before the gender question can answer it once. After that only the admin can change it,
+// so nobody can switch back and forth to get into women-only rides.
+r.patch('/me/gender', auth('passenger'), h(async (q, s) => {
+  if (!GENDERS.includes(q.body.gender)) throw new Error('Choose a gender from the list');
+  const u = await User.findOneAndUpdate({ _id: q.user._id, gender: null }, { gender: q.body.gender }, { new: true });
+  if (!u) throw new Error('Your gender is already saved. Ask the admin if it needs to be corrected.');
+  s.json(pub(u));
+}));
 
 // ---------- Passenger ----------
 r.post('/rides', auth('passenger'), h(async (q, s) => {
   const { type, pickup, drop, time, driverId } = q.body;
+  const womenOnly = type === 'shared' && q.body.womenOnly === true;
+  if (womenOnly && !isWoman(q.user)) throw new Error('Only women can start a women-only ride');
   if (!pickup || !drop) throw new Error('Choose a pickup and a drop point');
   if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
   let requestedDriver = null;
@@ -61,7 +74,7 @@ r.post('/rides', auth('passenger'), h(async (q, s) => {
     if (await Ride.findOne({ driver: d._id, status: { $in: ['accepted', 'started'] } })) throw new Error('That driver just took another ride. Please choose another.');
     requestedDriver = d._id;
   }
-  const ride = new Ride({ type, pickup, drop, requestedDriver, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop, roadKm: (await road(pickup, drop)) || undefined }] });
+  const ride = new Ride({ type, womenOnly, pickup, drop, requestedDriver, time: time ? new Date(time) : new Date(), passengers: [{ user: q.user._id, pickup, drop, roadKm: (await road(pickup, drop)) || undefined }] });
   recalc(ride);
   await ride.save();
   s.json(ride);
@@ -81,12 +94,15 @@ r.get('/drivers/nearby', auth('passenger'), h(async (q, s) => {
 }));
 
 // Shared-ride matching: pickups close, drops close, times within 15 min, seat free.
+// Women-only rides are left out for everyone else. A woman can also ask for women-only rides alone.
 r.get('/rides/matches', auth('passenger'), h(async (q, s) => {
   const p = { lat: +q.query.pLat, lng: +q.query.pLng }, d = { lat: +q.query.dLat, lng: +q.query.dLng };
   const t = new Date(q.query.time || Date.now());
+  const onlyWomen = q.query.womenOnly === 'true';
   const rides = await pop(Ride.find({ type: 'shared', status: { $in: ['requested', 'accepted'] } }));
   s.json(rides.filter(x =>
     x.passengers.length < seatsOf(x) &&
+    (x.womenOnly ? isWoman(q.user) : !onlyWomen) &&
     !x.passengers.some(y => same(y.user, q.user)) &&
     km(x.pickup, p) <= 3 && km(x.drop, d) <= 3 &&
     Math.abs(x.time - t) <= 15 * 60000));
@@ -95,6 +111,7 @@ r.get('/rides/matches', auth('passenger'), h(async (q, s) => {
 r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
   const ride = await Ride.findById(q.params.id).populate('driver');
   if (!ride || ride.type !== 'shared' || !['requested', 'accepted'].includes(ride.status)) throw new Error('This ride is no longer available');
+  if (ride.womenOnly && !isWoman(q.user)) throw new Error('This ride is for women only');
   if (ride.passengers.length >= seatsOf(ride)) throw new Error('No seats left');
   if (await Ride.findOne({ 'passengers.user': q.user._id, status: { $in: ACTIVE } })) throw new Error('You already have an active ride');
   ride.passengers.push({ user: q.user._id, pickup: q.body.pickup, drop: q.body.drop, roadKm: (await road(q.body.pickup, q.body.drop)) || undefined });
@@ -106,6 +123,23 @@ r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
 r.get('/rides/mine', auth('passenger'), h(async (q, s) =>
   s.json((await pop(Ride.find({ 'passengers.user': q.user._id }).sort('-createdAt')))
     .map(x => ({ ...x.toJSON(), chosenSecondsLeft: Math.ceil(chosenMsLeft(x) / 1000) })))));
+
+// A rider's receipt for a completed ride: every share, how it was worked out, and who has paid
+r.get('/rides/:id/receipt', auth('passenger'), h(async (q, s) => {
+  const ride = await Ride.findOne({ _id: q.params.id, 'passengers.user': q.user._id, status: 'completed' })
+    .select('+passengers.paymentId').populate('driver', 'name vehicle').populate('passengers.user', 'name');
+  if (!ride) throw new Error('A receipt is ready once the ride is completed');
+  s.json({
+    id: ride._id, type: ride.type, womenOnly: ride.womenOnly, time: ride.time, completedAt: ride.completedAt,
+    driver: ride.driver && { name: ride.driver.name, model: ride.driver.vehicle?.model, plate: ride.driver.vehicle?.plate },
+    distanceKm: ride.distanceKm, totalFare: ride.totalFare,
+    riders: ride.passengers.map(p => {
+      const you = same(p.user, q.user);
+      return { you, name: p.user?.name || 'Passenger', pickup: p.pickup?.label, drop: p.drop?.label, soloFare: p.soloFare, share: p.share,
+        paid: p.paid, ...(you && { paidAt: p.paidAt, paymentId: p.paymentId }) };
+    })
+  });
+}));
 
 // ---- Safety: share a live trip link, and SOS ----
 r.post('/rides/:id/share', auth('passenger'), h(async (q, s) => {
@@ -168,6 +202,8 @@ r.post('/rides/:id/pay/verify', auth('passenger'), h(async (q, s) => {
   const p = ride && ride.passengers.find(x => String(x.user) === String(q.user._id));
   if (!p) throw new Error('Ride not found');
   p.paid = true;
+  p.paidAt = new Date();
+  p.paymentId = razorpay_payment_id;
   await ride.save();
   s.json({ ok: true, paymentId: razorpay_payment_id });
 }));
@@ -206,6 +242,7 @@ for (const [path, from, to] of [['start', 'accepted', 'started'], ['complete', '
     const ride = await Ride.findOne({ _id: q.params.id, driver: q.user._id });
     if (!ride || ride.status !== from) throw new Error(`Ride must be ${from} to ${path}`);
     ride.status = to;
+    if (to === 'completed') ride.completedAt = new Date();
     await ride.save();
     s.json({ ok: true });
   }));
@@ -266,6 +303,13 @@ r.get('/admin/stats', auth('admin'), h(async (q, s) => {
 }));
 r.get('/admin/drivers', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'driver' }).select('-password').sort('approved'))));
 r.get('/admin/users', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'passenger' }).select('-password'))));
+// For correcting a wrong answer: this decides who can use women-only rides
+r.patch('/admin/users/:id/gender', auth('admin'), h(async (q, s) => {
+  if (!GENDERS.includes(q.body.gender)) throw new Error('Choose a gender from the list');
+  const u = await User.findOneAndUpdate({ _id: q.params.id, role: 'passenger' }, { gender: q.body.gender }, { new: true });
+  if (!u) throw new Error('Passenger not found');
+  s.json(pub(u));
+}));
 r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)).populate('sos.by', 'name phone'))));
 // SOS alerts stay here, even after the ride ends, until the admin marks them as handled
 r.get('/admin/sos', auth('admin'), h(async (q, s) => s.json(await Ride.find(OPEN_SOS).sort('-sos.at')

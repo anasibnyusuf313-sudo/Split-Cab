@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import Shell from './Shell';
 import Auth from './Auth';
-import { api, session, usePoll, rupee } from './lib';
-import type { Driver, Person, Ride, User } from './lib';
+import { api, session, usePoll, rupee, GENDERS } from './lib';
+import type { Driver, Gender, Person, Ride, User } from './lib';
 
 interface Stats { passengers?: number; drivers?: number; pendingDrivers?: number; rides?: number; sharedRides?: number; sosRides?: number; revenue?: number }
 interface DriverAccount extends Driver { approved: boolean }
+interface PassengerAccount extends Person { gender?: Gender }
 type Tab = 'drivers' | 'rides' | 'passengers';
 
 const msg = (x: unknown) => (x as Error).message;
@@ -24,7 +25,7 @@ export default function App() {
 function Panel() {
   const [stats, setStats] = useState<Stats>({});
   const [drivers, setDrivers] = useState<DriverAccount[]>([]);
-  const [users, setUsers] = useState<Person[]>([]);
+  const [users, setUsers] = useState<PassengerAccount[]>([]);
   const [rides, setRides] = useState<Ride[]>([]);
   const [tab, setTab] = useState<Tab>('drivers');
   usePoll(async () => {
@@ -43,6 +44,10 @@ function Panel() {
   const approve = (id: string, approved: boolean) => async () => {
     await api(`/admin/drivers/${id}/approve`, { method: 'PATCH', body: { approved } });
     setDrivers(await api('/admin/drivers'));
+  };
+  const setGender = async (u: PassengerAccount, gender: string) => {
+    try { await api(`/admin/users/${u._id}/gender`, { method: 'PATCH', body: { gender } }); setUsers(await api('/admin/users')); }
+    catch (e) { window.alert(msg(e)); }
   };
   const tabs: Tab[] = ['drivers', 'rides', 'passengers'];
 
@@ -65,13 +70,17 @@ function Panel() {
 
       {tab === 'rides' && <table><thead><tr><th>Route</th><th>Type</th><th>Riders</th><th>Driver</th><th>Fare</th><th>Status</th></tr></thead><tbody>
         {rides.map(r => (
-          <tr key={r._id}><td>{r.pickup.label} to {r.drop.label}</td><td><span className={'chip ' + r.type}>{r.type}</span></td>
+          <tr key={r._id}><td>{r.pickup.label} to {r.drop.label}</td><td><span className={'chip ' + r.type}>{r.type}</span>{r.womenOnly && <> <span className="chip women">Women only</span></>}</td>
             <td>{r.passengers.map(p => p.user?.name).join(', ')}</td><td>{r.driver?.name || '-'}</td><td>{rupee(r.totalFare)}</td>
             <td><span className={'chip ' + r.status}>{r.status}</span>{r.sos?.at && <> <span className={'chip ' + (r.sos.handledAt ? '' : 'bad')}>{r.sos.handledAt ? 'SOS handled' : 'SOS'}</span></>}</td></tr>))}
       </tbody></table>}
 
-      {tab === 'passengers' && <table><thead><tr><th>Name</th><th>Phone</th><th>Rating</th></tr></thead><tbody>
-        {users.map(u => <tr key={u._id}><td>{u.name}</td><td>{u.phone}</td><td>{u.rating}</td></tr>)}
+      {tab === 'passengers' && <table><thead><tr><th>Name</th><th>Phone</th><th>Gender</th><th>Rating</th></tr></thead><tbody>
+        {users.map(u => <tr key={u._id}><td>{u.name}</td><td>{u.phone}</td>
+          <td><select aria-label={`Gender of ${u.name}`} value={u.gender || ''} onChange={e => setGender(u, e.target.value)}>
+            <option value="" disabled>Not answered</option>
+            {GENDERS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+          </select></td><td>{u.rating}</td></tr>)}
       </tbody></table>}
     </>
   );

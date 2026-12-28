@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 
 // ---------- Shared types ----------
 export type Role = 'passenger' | 'driver' | 'admin';
+export type Gender = 'female' | 'male' | 'other';
+export const GENDERS: [Gender, string][] = [['female', 'Woman'], ['male', 'Man'], ['other', 'Other or prefer not to say']];
 export interface Point { lat: number; lng: number }
 export interface Place extends Point { label: string }
 export interface Vehicle { model?: string; plate?: string; seats?: number }
@@ -16,6 +18,7 @@ export interface User {
   online?: boolean;
   vehicle?: Vehicle;
   rating?: number;
+  gender?: Gender; // passengers only; missing until they answer
 }
 export interface Session { token: string; user: User }
 
@@ -41,6 +44,7 @@ export interface Sos { at?: string; by?: Person | null; handledAt?: string }
 export interface Ride {
   _id: string;
   type: RideType;
+  womenOnly?: boolean;
   status: RideStatus;
   driver: Driver | null;
   requestedDriver: Person | null; // the driver the passenger chose

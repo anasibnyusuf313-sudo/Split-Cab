@@ -486,3 +486,41 @@ html[data-theme="dark"],[data-theme="dark"] body{background-color:#0e1115 !impor
 .sos-box{margin-top:12px;padding:12px 14px;border-left:5px solid var(--sc-red);background:#fbe9e7;border-radius:3px}
 a.btn{text-decoration:none}
 /* ===== END FEATURES ===== */
+
+/* ===== WOMEN-ONLY RIDES ===== */
+.chip.women{background:#fbe3f1 !important;border-color:#b0307a !important;color:#7d1c54 !important}
+label.check{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1.5px solid var(--sc-line);border-radius:4px;text-transform:none;letter-spacing:0;cursor:pointer;font-family:var(--sc-body);font-weight:400}
+label.check input{width:20px;height:20px;margin:2px 0 0;padding:0;flex:none;accent-color:#b0307a}
+label.check b{display:block;font-size:1rem;color:var(--sc-ink)}
+[data-theme="dark"] label.check{border-color:#3a424b}
+[data-theme="dark"] label.check b{color:#f2f4f6}
+
+/* ===== RIDE RECEIPT: always looks like paper, also in dark mode ===== */
+.receipt{max-width:760px;margin:0 auto;padding:28px 30px;background:#fff;color:#12161c;border:1px solid #d3d9dd;border-top:6px solid #f6b800;border-radius:4px}
+.receipt-bar{max-width:760px;margin:0 auto 14px;display:flex;gap:10px;flex-wrap:wrap}
+.receipt h2{margin:0;font-family:var(--sc-head);font-size:1.9rem;text-transform:uppercase;letter-spacing:.04em;color:#12161c}
+.receipt h4{margin:22px 0 6px;font-family:var(--sc-head);font-size:1.1rem;text-transform:uppercase;letter-spacing:.06em;color:#12161c}
+.receipt p{margin:4px 0;color:#12161c}
+.receipt .soft{color:#5b6670}
+.receipt dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:18px 0 0}
+.receipt dt{color:#5b6670}
+.receipt dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.receipt .scroll{overflow-x:auto}
+.receipt table{display:table;width:100%;white-space:normal;background:#fff !important;border:1px solid #d3d9dd !important}
+.receipt th{position:static}
+.receipt td,.receipt tbody tr:nth-child(even) td{background:#fff !important;color:#12161c !important;border-bottom:1px solid #e6eaec !important}
+.receipt .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.receipt tr.total td{font-weight:700;border-top:2px solid #12161c}
+.receipt .due{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px;padding:14px 16px;border:2px solid #12161c;border-radius:4px}
+.receipt .due strong{font-family:var(--sc-head);font-size:2rem;line-height:1}
+@media(max-width:560px){.receipt{padding:20px 16px}.receipt th,.receipt td{padding:9px 7px}.receipt .row .num{text-align:left}}
+@media print{
+  @page{margin:14mm}
+  html,body,[data-theme] body{background:#fff !important}
+  *{scrollbar-width:none !important}
+  header.top,main::before,[data-role] main::before,nav.tabs,.receipt-bar,.no-print{display:none !important}
+  main{max-width:none;padding:0}
+  .receipt{max-width:none;border:0;padding:0}
+  .receipt,.receipt *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
+/* ===== END RIDE RECEIPT ===== */

@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import { api, session, type Role, type Session, type User } from './lib';
+import { api, session, GENDERS, type Role, type Session, type User } from './lib';
 
 interface AuthProps {
   role: Role;
@@ -10,6 +10,7 @@ interface AuthForm {
   name: string;
   phone: string;
   password: string;
+  gender: string;
   model: string;
   plate: string;
   seats: number | string; // starts as 4, and becomes text once the user types
@@ -35,7 +36,7 @@ const COPY: Record<Role, { title: ReactNode; text: string; perks: string[] }> = 
 
 export default function Auth({ role, hint, onDone }: AuthProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [f, setF] = useState<AuthForm>({ name: '', phone: '', password: '', model: '', plate: '', seats: 4 });
+  const [f, setF] = useState<AuthForm>({ name: '', phone: '', password: '', gender: '', model: '', plate: '', seats: 4 });
   const [err, setErr] = useState('');
   const set = (k: keyof AuthForm) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const c = COPY[role];
@@ -46,6 +47,7 @@ export default function Auth({ role, hint, onDone }: AuthProps) {
       const body = mode === 'login'
         ? { phone: f.phone, password: f.password }
         : { name: f.name, phone: f.phone, password: f.password, role,
+            gender: role === 'passenger' ? f.gender : undefined,
             vehicle: role === 'driver' ? { model: f.model, plate: f.plate, seats: +f.seats } : undefined };
       const d = await api<Session>('/auth/' + mode, { method: 'POST', body });
       if (d.user.role !== role) throw new Error(`This is the ${role} app. Please use the ${d.user.role} app.`);
@@ -67,6 +69,13 @@ export default function Auth({ role, hint, onDone }: AuthProps) {
         {mode === 'register' && <label>Full name<input value={f.name} onChange={set('name')} required /></label>}
         <label>Phone number<input value={f.phone} onChange={set('phone')} inputMode="tel" required /></label>
         <label>Password<input type="password" value={f.password} onChange={set('password')} required /></label>
+        {mode === 'register' && role === 'passenger' && (
+          <label>Gender
+            <select value={f.gender} onChange={e => setF({ ...f, gender: e.target.value })} required>
+              <option value="">Choose one</option>
+              {GENDERS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+            </select>
+          </label>)}
         {mode === 'register' && role === 'driver' && <>
           <label>Vehicle model<input value={f.model} onChange={set('model')} required /></label>
           <label>Number plate<input value={f.plate} onChange={set('plate')} required /></label>

@@ -7,6 +7,7 @@ const User = m.model('User', new S({
   phone: { type: String, unique: true },
   password: String,
   role: { type: String, enum: ['passenger', 'driver', 'admin'] },
+  gender: { type: String, enum: ['female', 'male', 'other'] }, // passengers only; empty on accounts made before this was added
   approved: { type: Boolean, default: true },   // drivers start as false
   online: { type: Boolean, default: false },
   vehicle: { model: String, plate: String, seats: { type: Number, default: 4 } },
@@ -18,6 +19,7 @@ const User = m.model('User', new S({
 const Ride = m.model('Ride', new S({
   type: { type: String, enum: ['normal', 'shared'] },
   status: { type: String, default: 'requested' }, // requested > accepted > started > completed | cancelled
+  womenOnly: { type: Boolean, default: false }, // shared rides that only women can see and join
   driver: { type: S.Types.ObjectId, ref: 'User', default: null },
   shareToken: { type: String, index: true },
   sos: { at: Date, by: { type: S.Types.ObjectId, ref: 'User' }, handledAt: Date }, // handledAt is empty until the admin deals with it
@@ -33,11 +35,14 @@ const Ride = m.model('Ride', new S({
     user: { type: S.Types.ObjectId, ref: 'User' },
     pickup: Pt, drop: Pt,
     soloFare: Number, share: Number, roadKm: Number,
-    paid: { type: Boolean, default: false }
+    paid: { type: Boolean, default: false },
+    paidAt: Date,
+    paymentId: { type: String, select: false } // sent only on that rider's own receipt
   }],
   pickup: Pt, drop: Pt,
   distanceKm: Number, totalFare: Number,
-  time: Date
+  time: Date,
+  completedAt: Date
 }, { timestamps: true }));
 
 module.exports = { User, Ride };

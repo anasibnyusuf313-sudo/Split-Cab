@@ -2,8 +2,9 @@ import { useState, useEffect, type ChangeEvent } from 'react';
 import Shell from './Shell';
 import Auth from './Auth';
 import RideMap from './RideMap';
-import { api, session, km, fare, route, usePoll, PLACES, rupee } from './lib';
-import type { CarPosition, NearbyDriver, Place, Ride, RideStatus, RideType, RoadRoute, User } from './lib';
+import Receipt from './Receipt';
+import { api, session, km, fare, route, usePoll, PLACES, GENDERS, rupee } from './lib';
+import type { CarPosition, Gender, NearbyDriver, Place, Ride, RideStatus, RideType, RoadRoute, User } from './lib';
 
 // Razorpay's checkout script adds this to the page
 interface RazorpayReply { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }
@@ -35,19 +36,49 @@ export default function App() {
 
 function Home() {
   const [tab, setTab] = useState<'book' | 'rides'>('book');
+  const [me, setMe] = useState<User | null>(null); // fresh from the backend, because the saved login can be old
+  useEffect(() => { api<User>('/me').then(setMe).catch(() => { /* booking still works without it */ }); }, []);
   return (
     <>
       <nav className="tabs">
         <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Book a ride</button>
         <button className={tab === 'rides' ? 'on' : ''} onClick={() => setTab('rides')}>My rides</button>
       </nav>
-      {tab === 'book' ? <Book done={() => setTab('rides')} /> : <Rides />}
+      {me && !me.gender && <AskGender onDone={setMe} />}
+      {tab === 'book' ? <Book woman={me?.gender === 'female'} done={() => setTab('rides')} /> : <Rides />}
     </>
   );
 }
 
-function Book({ done }: { done: () => void }) {
+// Shown once to passengers who registered before the app asked for gender
+function AskGender({ onDone }: { onDone: (u: User) => void }) {
+  const [gender, setGender] = useState<Gender | ''>('');
+  const [err, setErr] = useState('');
+  const save = async () => {
+    setErr('');
+    try { onDone(await api<User>('/me/gender', { method: 'PATCH', body: { gender } })); }
+    catch (x) { setErr(msg(x)); }
+  };
+  return (
+    <div className="card">
+      <h3>One question about you</h3>
+      <p>Women can choose to share only with other women, so we need your gender. Other riders do not see your answer. You can save it once, and only the admin can change it later.</p>
+      <label>Gender
+        <select value={gender} onChange={e => setGender(e.target.value as Gender)}>
+          <option value="" disabled>Choose one</option>
+          {GENDERS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+        </select>
+      </label>
+      {err && <p className="err">{err}</p>}
+      <button className="btn" disabled={!gender} onClick={save}>Save</button>
+    </div>
+  );
+}
+
+function Book({ woman, done }: { woman: boolean; done: () => void }) {
   const [type, setType] = useState<RideType>('shared');
+  const [wantWomen, setWantWomen] = useState(false);
+  const womenOnly = woman && type === 'shared' && wantWomen;
   const [pickup, setPickup] = useState<Place | null>(null);
   const [drop, setDrop] = useState<Place | null>(null);
   const [setting, setSetting] = useState<'pickup' | 'drop'>('pickup');
@@ -92,8 +123,8 @@ function Book({ done }: { done: () => void }) {
   const choose = (set: (p: Place) => void) => (e: ChangeEvent<HTMLSelectElement>) => { const p = PLACES[+e.target.value]; if (p) { set(p); setMatches(null); } };
   const run = (f: () => Promise<void>) => async () => { setErr(''); try { await f(); } catch (x) { setErr(msg(x)); } };
 
-  const create = (t: RideType) => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time: new Date(time).toISOString(), driverId: chosen } }); done(); });
-  const find = run(async () => { if (pickup && drop) setMatches(await api<Ride[]>(`/rides/matches?pLat=${pickup.lat}&pLng=${pickup.lng}&dLat=${drop.lat}&dLng=${drop.lng}&time=${new Date(time).toISOString()}`)); });
+  const create = (t: RideType) => run(async () => { await api('/rides', { method: 'POST', body: { type: t, womenOnly, pickup, drop, time: new Date(time).toISOString(), driverId: chosen } }); done(); });
+  const find = run(async () => { if (pickup && drop) setMatches(await api<Ride[]>(`/rides/matches?pLat=${pickup.lat}&pLng=${pickup.lng}&dLat=${drop.lat}&dLng=${drop.lng}&time=${new Date(time).toISOString()}&womenOnly=${womenOnly}`)); });
   const join = (id: string) => run(async () => { await api(`/rides/${id}/join`, { method: 'POST', body: { pickup, drop } }); done(); });
 
   return (
@@ -107,6 +138,11 @@ function Book({ done }: { done: () => void }) {
               <option value="normal">Normal cab (just me)</option>
             </select>
           </label>
+          {woman && type === 'shared' && (
+            <label className="check">
+              <input type="checkbox" checked={wantWomen} onChange={e => { setWantWomen(e.target.checked); setMatches(null); }} />
+              <span><b>Share only with women</b>Only women can see and join your ride. The driver may be a man.</span>
+            </label>)}
           <label>Pickup
             <select value={idx(pickup)} onChange={choose(setPickup)}>
               <option value={-1}>{pickup ? pickup.label : 'Choose a place or tap the map'}</option>
@@ -165,18 +201,18 @@ function Book({ done }: { done: () => void }) {
               ? <button className="btn" onClick={create('normal')}>{`Book cab${withDriver}`}</button>
               : <div className="row">
                   <button className="btn" onClick={find}>Find matching rides</button>
-                  <button className="btn dark" onClick={create('shared')}>{`Start a new shared ride${withDriver}`}</button>
+                  <button className="btn dark" onClick={create('shared')}>{`Start a new ${womenOnly ? 'women-only' : 'shared'} ride${withDriver}`}</button>
                 </div>}
           </div>
         )}
 
         {matches && (
           <div className="card">
-            <h3>Matching rides</h3>
-            {!matches.length && <p className="muted">No rides match yet. A ride shows here when its pickup and drop are within 3 km of yours and its time is within 15 minutes. You can start a new shared ride and others can join you.</p>}
+            <h3>{womenOnly ? 'Matching women-only rides' : 'Matching rides'}</h3>
+            {!matches.length && <p className="muted">No {womenOnly && 'women-only '}rides match yet. A ride shows here when its pickup and drop are within 3 km of yours and its time is within 15 minutes. You can start a new shared ride and others can join you.</p>}
             {matches.map(m => (
               <div key={m._id} className="pax">
-                <b>{m.pickup.label} to {m.drop.label}</b>
+                <div className="row spread"><b>{m.pickup.label} to {m.drop.label}</b>{m.womenOnly && <span className="chip women">Women only</span>}</div>
                 <div className="muted">{new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {m.passengers.length} rider(s) · {m.driver ? 'driver assigned' : 'looking for driver'}</div>
                 <button className="btn" onClick={join(m._id)}>Join this ride</button>
               </div>
@@ -203,6 +239,7 @@ function Rides() {
   const [err, setErr] = useState('');
   const me = session.get()?.user.id;
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState<string | null>(null); // the ride whose receipt is open
   const [link, setLink] = useState('');
   const [sos, setSos] = useState<'ask' | 'sent' | null>(null);
   const mineOf = (r: Ride) => r.passengers.find(p => p.user._id === me);
@@ -265,6 +302,7 @@ const act = (id: string, what: string) => async () => {
   setBusy(false);
 };
 
+  if (receipt) return <Receipt rideId={receipt} back={() => setReceipt(null)} />;
   if (!rides.length) return <p className="muted">No rides yet. Book one from the first tab.</p>;
   const active = rides.find(isActive);
   const activeMine = active && mineOf(active);
@@ -316,13 +354,14 @@ const act = (id: string, what: string) => async () => {
           <div className="card" key={r._id}>
             <div className="row spread">
               <h3>{mine.pickup.label} to {mine.drop.label}</h3>
-              <span><span className={'chip ' + r.type}>{r.type}</span> <span className={'chip ' + r.status}>{r.status}</span></span>
+              <span>{r.womenOnly && <span className="chip women">Women only</span>} <span className={'chip ' + r.type}>{r.type}</span> <span className={'chip ' + r.status}>{r.status}</span></span>
             </div>
             <p>{r.driver ? <>Driver: <b>{r.driver.name}</b> · {r.driver.vehicle?.model} · {r.driver.vehicle?.plate}</> : <span className="muted">{r.status === 'cancelled' ? 'No driver was assigned.' : waitText(r)}</span>}</p>
             <p>Riders: {r.passengers.map(p => p.user.name).join(', ')} ({r.passengers.length} on board)</p>
             <p>Your fare: <b>{rupee(mine.share)}</b> {mine.soloFare > mine.share && <span className="chip ok">You save {rupee(mine.soloFare - mine.share)}</span>} <span className="muted">· cab total {rupee(r.totalFare)}</span></p>
                <div className="row">
               {r.status === 'completed' && (mine.paid ? <span className="chip ok">Paid</span> : <button className="btn ok" disabled={busy} onClick={payNow(r._id)}>{busy ? 'Please wait…' : `Pay ${rupee(mine.share)} (test mode)`}</button>)}
+              {r.status === 'completed' && <button className="btn line" onClick={() => setReceipt(r._id)}>View receipt</button>}
               {['requested', 'accepted'].includes(r.status) && <button className="btn line" disabled={busy} onClick={act(r._id, 'cancel')}>{busy ? 'Please wait…' : 'Cancel'}</button>}
             </div>
             {r.status === 'completed' && r.driver && (() => {

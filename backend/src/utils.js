@@ -29,8 +29,14 @@ function recalc(ride) {
   ride.passengers.forEach(p => { p.soloFare = fare(dist(p)); });
   const longest = Math.max(...ride.passengers.map(dist));
   ride.distanceKm = +(longest * (1 + 0.1 * (n - 1))).toFixed(1); // +10% detour per extra rider
-  ride.totalFare = fare(ride.distanceKm);
+  ride.totalFare = n === 1 ? ride.passengers[0].soloFare : fare(ride.distanceKm);
   const sum = ride.passengers.reduce((a, p) => a + p.soloFare, 0);
-  ride.passengers.forEach(p => { p.share = Math.round(ride.totalFare * p.soloFare / sum); });
+  // Whole rupees that always add up to the cab total: round every share down, then give the
+  // rupees left over to the riders who lost the most in the rounding.
+  const exact = ride.passengers.map(p => ride.totalFare * p.soloFare / sum);
+  ride.passengers.forEach((p, i) => { p.share = Math.floor(exact[i]); });
+  const left = ride.totalFare - ride.passengers.reduce((a, p) => a + p.share, 0);
+  exact.map((x, i) => ({ i, lost: x - Math.floor(x) })).sort((a, b) => b.lost - a.lost)
+    .slice(0, left).forEach(({ i }) => { ride.passengers[i].share += 1; });
 }
 module.exports = { km, fare, recalc, road };

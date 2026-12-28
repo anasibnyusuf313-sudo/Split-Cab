@@ -98,7 +98,7 @@ function Dashboard({ first }) {
         <div>
           {active && (
             <div className="card sel">
-              <div className="row spread"><h3>Current ride</h3><span className={'chip ' + active.status}>{active.status}</span></div>
+              <div className="row spread"><h3>Current ride</h3><span>{active.womenOnly && <span className="chip women">Women only</span>} <span className={'chip ' + active.status}>{active.status}</span></span></div>
               <p>Seats: <b>{active.passengers.length} of {seats}</b> taken · Fare {rupee(active.totalFare)} · {active.distanceKm} km</p>
               {active.passengers.map(p => (
                 <div className="pax" key={p._id}>
@@ -119,7 +119,7 @@ function Dashboard({ first }) {
             {me.online && !reqs.length && <p className="muted">No requests right now. This list refreshes automatically.</p>}
             {sortedReqs.map(r => (
               <div className={'pax ' + (sel?._id === r._id ? 'sel' : '')} key={r._id} onClick={() => setSel(r)} style={{ cursor: 'pointer' }}>
-                <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span>{forMe(r) && <span className="chip ok">Requested you</span>} <span className={'chip ' + r.type}>{r.type}</span></span></div>
+                <div className="row spread"><b>{r.pickup.label} to {r.drop.label}</b><span>{forMe(r) && <span className="chip ok">Requested you</span>} {r.womenOnly && <span className="chip women">Women only</span>} <span className={'chip ' + r.type}>{r.type}</span></span></div>
                 {near(r) != null && <div className="muted"><b>{near(r).toFixed(1)} km from you</b></div>}
                 <div className="muted">{time(r.time)} · {r.distanceKm} km · {r.passengers.length} rider(s) · total {rupee(r.totalFare)}</div>
                 <button className="btn" disabled={!!active} onClick={e => { e.stopPropagation(); post(r._id, 'accept')(); }}>Accept</button>
