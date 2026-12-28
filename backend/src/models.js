@@ -20,7 +20,7 @@ const Ride = m.model('Ride', new S({
   status: { type: String, default: 'requested' }, // requested > accepted > started > completed | cancelled
   driver: { type: S.Types.ObjectId, ref: 'User', default: null },
   shareToken: { type: String, index: true },
-  sos: { at: Date, by: { type: S.Types.ObjectId, ref: 'User' } },
+  sos: { at: Date, by: { type: S.Types.ObjectId, ref: 'User' }, handledAt: Date }, // handledAt is empty until the admin deals with it
   requestedDriver: { type: S.Types.ObjectId, ref: 'User', default: null }, // passenger chose this driver
   ratings: [{
   from: { type: S.Types.ObjectId, ref: 'User' },

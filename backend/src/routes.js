@@ -26,6 +26,12 @@ const sign = u => ({ token: jwt.sign({ id: u._id }, SECRET, { expiresIn: '7d' })
 const pop = q => q.populate('driver', 'name phone vehicle rating').populate('requestedDriver', 'name').populate('passengers.user', 'name phone rating');
 const ACTIVE = ['requested', 'accepted', 'started'];
 const NEAR_KM = 3;
+const OPEN_SOS = { 'sos.at': { $ne: null }, 'sos.handledAt': null };
+
+// A chosen driver has 2 minutes to accept. After that the ride is open to every driver.
+// This is worked out from the ride's age whenever it is read, so no timer has to keep running on the server.
+const CHOSEN_MS = 2 * 60000;
+const chosenMsLeft = ride => (ride.requestedDriver ? Math.max(0, +ride.createdAt + CHOSEN_MS - Date.now()) : 0);
 
 // ---------- Auth ----------
 r.post('/auth/register', h(async (q, s) => {
@@ -98,7 +104,8 @@ r.post('/rides/:id/join', auth('passenger'), h(async (q, s) => {
 }));
 
 r.get('/rides/mine', auth('passenger'), h(async (q, s) =>
-  s.json(await pop(Ride.find({ 'passengers.user': q.user._id }).sort('-createdAt')))));
+  s.json((await pop(Ride.find({ 'passengers.user': q.user._id }).sort('-createdAt')))
+    .map(x => ({ ...x.toJSON(), chosenSecondsLeft: Math.ceil(chosenMsLeft(x) / 1000) })))));
 
 // ---- Safety: share a live trip link, and SOS ----
 r.post('/rides/:id/share', auth('passenger'), h(async (q, s) => {
@@ -175,7 +182,7 @@ r.patch('/driver/online', auth('driver'), h(async (q, s) => {
 r.get('/driver/requests', auth('driver'), h(async (q, s) => {
   if (!q.user.approved || !q.user.online) return s.json([]);
   const seats = q.user.vehicle?.seats || DEFAULT_SEATS;
-  const rides = await pop(Ride.find({ status: 'requested', driver: null, $or: [{ requestedDriver: null }, { requestedDriver: q.user._id }] }).sort('time'));
+  const rides = await pop(Ride.find({ status: 'requested', driver: null, $or: [{ requestedDriver: null }, { requestedDriver: q.user._id }, { createdAt: { $lte: new Date(Date.now() - CHOSEN_MS) } }] }).sort('time'));
   s.json(rides.filter(x => x.passengers.length <= seats));
 }));
 r.get('/driver/rides', auth('driver'), h(async (q, s) =>
@@ -187,11 +194,11 @@ r.post('/rides/:id/accept', auth('driver'), h(async (q, s) => {
     throw new Error('Finish your current ride first (no overlapping bookings)');
   const ride = await Ride.findOne({ _id: q.params.id, status: 'requested', driver: null });
   if (!ride) throw new Error('Another driver already took this ride');
-  if (ride.requestedDriver && !same(ride.requestedDriver, q.user)) throw new Error('The passenger requested a different driver for this ride');
+  if (chosenMsLeft(ride) > 0 && !same(ride.requestedDriver, q.user)) throw new Error('The passenger requested a different driver for this ride');
   if (ride.passengers.length > (q.user.vehicle?.seats || DEFAULT_SEATS)) throw new Error('Not enough seats in your vehicle');
-  ride.driver = q.user._id;
-  ride.status = 'accepted';
-  await ride.save();
+  // One database step, so two drivers who press Accept together cannot both get the ride
+  const won = await Ride.findOneAndUpdate({ _id: ride._id, status: 'requested', driver: null }, { driver: q.user._id, status: 'accepted' });
+  if (!won) throw new Error('Another driver already took this ride');
   s.json({ ok: true });
 }));
 for (const [path, from, to] of [['start', 'accepted', 'started'], ['complete', 'started', 'completed']]) {
@@ -253,13 +260,22 @@ r.get('/admin/stats', auth('admin'), h(async (q, s) => {
     pendingDrivers: await User.countDocuments({ role: 'driver', approved: false }),
     rides: await Ride.countDocuments(),
     sharedRides: await Ride.countDocuments({ type: 'shared' }),
-    sosRides: await Ride.countDocuments({ 'sos.at': { $exists: true }, status: { $in: ACTIVE } }),
+    sosRides: await Ride.countDocuments(OPEN_SOS),
     revenue: done.reduce((a, x) => a + x.totalFare, 0)
   });
 }));
 r.get('/admin/drivers', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'driver' }).select('-password').sort('approved'))));
 r.get('/admin/users', auth('admin'), h(async (q, s) => s.json(await User.find({ role: 'passenger' }).select('-password'))));
 r.get('/admin/rides', auth('admin'), h(async (q, s) => s.json(await pop(Ride.find().sort('-createdAt').limit(50)).populate('sos.by', 'name phone'))));
+// SOS alerts stay here, even after the ride ends, until the admin marks them as handled
+r.get('/admin/sos', auth('admin'), h(async (q, s) => s.json(await Ride.find(OPEN_SOS).sort('-sos.at')
+  .populate('driver', 'name phone vehicle location').populate('passengers.user', 'name phone').populate('sos.by', 'name phone'))));
+r.patch('/admin/rides/:id/sos', auth('admin'), h(async (q, s) => {
+  // "at" is the alert the admin was looking at, so a newer SOS on the same ride is never closed by mistake
+  const x = await Ride.findOneAndUpdate({ _id: q.params.id, 'sos.at': new Date(q.body.at), 'sos.handledAt': null }, { 'sos.handledAt': new Date() });
+  if (!x) throw new Error('This alert has changed. Please check the list again.');
+  s.json({ ok: true });
+}));
 r.delete('/admin/drivers/:id', auth('admin'), h(async (q, s) => {
   const d = await User.findOneAndDelete({ _id: q.params.id, role: 'driver', approved: false });
   if (!d) throw new Error('Only drivers awaiting approval can be rejected');

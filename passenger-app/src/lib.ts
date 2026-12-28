@@ -29,6 +29,32 @@ export interface NearbyDriver extends Point {
   ratingCount?: number;
 }
 
+// ---------- Rides ----------
+export type RideStatus = 'requested' | 'accepted' | 'started' | 'completed' | 'cancelled';
+export type RideType = 'normal' | 'shared';
+export interface Person { _id: string; name: string; phone?: string; rating?: number }
+export interface CarPosition extends Point { at?: string; name?: string }
+export interface Driver extends Person { vehicle?: Vehicle; location?: CarPosition }
+export interface RidePassenger { _id: string; user: Person; pickup: Place; drop: Place; soloFare: number; share: number; paid: boolean }
+export interface Rating { from: string; to: string; stars: number; comment?: string }
+export interface Sos { at?: string; by?: Person | null; handledAt?: string }
+export interface Ride {
+  _id: string;
+  type: RideType;
+  status: RideStatus;
+  driver: Driver | null;
+  requestedDriver: Person | null; // the driver the passenger chose
+  chosenSecondsLeft?: number;     // how long that driver still has to accept (only from /rides/mine)
+  passengers: RidePassenger[];
+  pickup: Place;
+  drop: Place;
+  time: string;
+  distanceKm: number;
+  totalFare: number;
+  ratings?: Rating[];
+  sos?: Sos;
+}
+
 export type LatLngPair = [number, number]; // Leaflet's order: latitude, then longitude
 export interface RoadRoute { km: number; mins: number; points: LatLngPair[] }
 interface ApiOptions { method?: string; body?: unknown }

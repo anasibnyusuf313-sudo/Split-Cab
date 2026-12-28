@@ -465,3 +465,9 @@ html[data-theme="dark"],[data-theme="dark"] body{background-color:#0e1115 !impor
 [data-theme="dark"] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9)}
 [data-theme="dark"] .map{border-color:#3a424b !important}
 /* ===== END DARK MODE ===== */
+
+/* ---------- SOS alerts ---------- */
+.sos-alert.card{border:2px solid var(--sc-red) !important;border-left-width:8px !important;background:#fbe9e7}
+.sos-alert a{color:inherit;font-weight:700}
+[data-theme="dark"] .sos-alert.card{background:#3d1512}
+.chip.bad{background:var(--sc-red) !important;border-color:var(--sc-red) !important;color:#fff !important}

@@ -1,10 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { User } from './lib';
+
+interface ShellProps {
+  title: string;
+  user?: User | null;
+  out?: () => void; // log out
+  children?: ReactNode;
+}
 
 // Where the public home page lives. Locally this default works; when deployed set VITE_HOME_URL.
 const LOCAL = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const HOME = import.meta.env.VITE_HOME_URL || (LOCAL ? 'http://localhost:5170' : '/');
+const HOME: string = import.meta.env.VITE_HOME_URL || (LOCAL ? 'http://localhost:5170' : '/');
 
-export default function Shell({ title, user, out, children }) {
+export default function Shell({ title, user, out, children }: ShellProps) {
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('splitcab-theme') === 'dark'; } catch { return false; } });
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
