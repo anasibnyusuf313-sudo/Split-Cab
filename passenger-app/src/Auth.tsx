@@ -1,7 +1,21 @@
-import { useState } from 'react';
-import { api, session } from './lib';
+import { useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { api, session, type Role, type Session, type User } from './lib';
 
-const COPY = {
+interface AuthProps {
+  role: Role;
+  hint?: ReactNode;
+  onDone: (user: User) => void;
+}
+interface AuthForm {
+  name: string;
+  phone: string;
+  password: string;
+  model: string;
+  plate: string;
+  seats: number | string; // starts as 4, and becomes text once the user types
+}
+
+const COPY: Record<Role, { title: ReactNode; text: string; perks: string[] }> = {
   passenger: {
     title: <>Ride together.<br /><em>Save together.</em></>,
     text: 'Match with people travelling your way and split the fare automatically.',
@@ -19,24 +33,24 @@ const COPY = {
   }
 };
 
-export default function Auth({ role, hint, onDone }) {
-  const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ name: '', phone: '', password: '', model: '', plate: '', seats: 4 });
+export default function Auth({ role, hint, onDone }: AuthProps) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [f, setF] = useState<AuthForm>({ name: '', phone: '', password: '', model: '', plate: '', seats: 4 });
   const [err, setErr] = useState('');
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof AuthForm) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const c = COPY[role];
 
-  async function submit(e) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr('');
     try {
       const body = mode === 'login'
         ? { phone: f.phone, password: f.password }
         : { name: f.name, phone: f.phone, password: f.password, role,
             vehicle: role === 'driver' ? { model: f.model, plate: f.plate, seats: +f.seats } : undefined };
-      const d = await api('/auth/' + mode, { method: 'POST', body });
+      const d = await api<Session>('/auth/' + mode, { method: 'POST', body });
       if (d.user.role !== role) throw new Error(`This is the ${role} app. Please use the ${d.user.role} app.`);
       session.set(d); onDone(d.user);
-    } catch (x) { setErr(x.message); }
+    } catch (x) { setErr((x as Error).message); }
   }
 
   return (

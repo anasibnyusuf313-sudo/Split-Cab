@@ -436,6 +436,7 @@ html[data-theme="dark"],[data-theme="dark"] body{background-color:#0e1115 !impor
 
 /* buttons keep dark text on yellow */
 [data-theme="dark"] .btn{color:#12161c !important}
+[data-theme="dark"] .btn.ghost{color:#fff !important}
 [data-theme="dark"] .btn.dark{background:#2a3038 !important;color:#fff !important;border-bottom-color:#000 !important}
 [data-theme="dark"] .btn.ok,[data-theme="dark"] .btn.bad,[data-theme="dark"] .btn.danger{color:#fff !important}
 [data-theme="dark"] .btn.line{background:transparent !important;color:#e8ecef !important;border-color:#e8ecef !important}

@@ -77,7 +77,7 @@ function Book({ done }) {
   const choose = set => e => { const p = PLACES[+e.target.value]; if (p) { set(p); setMatches(null); } };
   const run = f => async () => { setErr(''); try { await f(); } catch (x) { setErr(x.message); } };
 
-  const create = t => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time, driverId: chosen } }); done(); });
+  const create = t => run(async () => { await api('/rides', { method: 'POST', body: { type: t, pickup, drop, time: new Date(time).toISOString(), driverId: chosen } }); done(); });
   const find = run(async () => setMatches(await api(`/rides/matches?pLat=${pickup.lat}&pLng=${pickup.lng}&dLat=${drop.lat}&dLng=${drop.lng}&time=${new Date(time).toISOString()}`)));
   const join = id => run(async () => { await api(`/rides/${id}/join`, { method: 'POST', body: { pickup, drop } }); done(); });
 
@@ -158,7 +158,7 @@ function Book({ done }) {
         {matches && (
           <div className="card">
             <h3>Matching rides</h3>
-            {!matches.length && <p className="muted">No rides match yet. Start a new shared ride and others can join you.</p>}
+            {!matches.length && <p className="muted">No rides match yet. A ride shows here when its pickup and drop are within 3 km of yours and its time is within 15 minutes. You can start a new shared ride and others can join you.</p>}
             {matches.map(m => (
               <div key={m._id} className="pax">
                 <b>{m.pickup.label} to {m.drop.label}</b>
